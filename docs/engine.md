@@ -1,0 +1,277 @@
+# Engine & Data Layer — `lib/services/*`, `lib/models/*`
+
+Companion to root `AGENTS.md`. Covers the local SQL engine, seed tables, query semantics,
+the models, and the live PostgreSQL/MySQL services. The target widget-facing API is in
+`docs/sql-api-contract.md`.
+
+## The global (`lib/services/sql_engine.dart`)
+
+```dart
+SqlEngine databaseEngine = SampleSqlEngine.instance;
+```
+
+A **mutable top-level global** — the only way widgets access data. Defaults to the seeded
+in-memory SQL engine; swapped to a `PostgresService` or `MysqlService` on connect and back
+on disconnect (always inside `setState`). Every view/modal imports this file. Synchronous
+reads (`findRows`, `analyzeSchema`) must stay safe inside `build()`; all loading and mutation
+is async and reports through `onDataChanged` / `onError`.
+
+## The engine contract (`lib/services/database_engine.dart`)
+
+- `abstract class SqlEngine` — the contract every data source implements.
+- `abstract class SqlEngineBase implements SqlEngine` — shared mirror implementation used by
+  `SampleSqlEngine`, `PostgresService` and `MysqlService`.
+- Public mirror: `List<SqlDatabase> databases`, `getDatabases()`, `getDatabase(name)`,
+  `getSchema(db, schema)`, `getTable(db, schema, table)`.
+- Synchronous reads: `findRows(db, schema, table, SqlQueryOptions)` and
+  `analyzeSchema(db, schema, table)`.
+- Async work: `loadRows`, `executeSql`, `insertRow`, `updateRow`, `deleteRow`, DDL
+  (`createDatabase`, `dropDatabase`, `createTable`, `dropTable`, `renameTable`, `createView`,
+  `updateView`), index create/drop, `applyColumnChange(db, schema, table, change)`, `reload`,
+  `dispose`.
+- Signals: `onDataChanged`, `onError`, `lastError`; `SqlEngineBase.notifyChanged()` and
+  `reportError(error)` are the single place these are fired.
+- Identity: `isLocal`, `connectionLabel`, `activeDatabase`.
+- `generateId()` produces a stable-looking textual primary key for new local rows.
+
+### Hierarchy
+
+`SqlDatabase.schemas` → `SqlSchema.tables` → `SqlTable.rows`. PostgreSQL exposes all server
+databases (connection per database on demand); MySQL/MariaDB exposes one database per schema
+named after the database. Every table has a mutable `primaryKey` (empty when the live catalogue
+reports no single-column primary key) and a `List<SqlColumn>`; `SqlRow` wraps a `Map` plus its
+string primary key. `SqlTable.canEdit` is false for views and tables without a primary key, so
+the UI hides row mutation controls for them.
+
+## `SampleSqlEngine` (`lib/services/sample_sql_engine.dart`)
+
+- Singleton: `static final SampleSqlEngine instance = SampleSqlEngine.seeded();`
+- `seedSampleData()` loads the Dart-literal mirror of the two root JSON files as SQL tables.
+- `resetToDefaults()` re-runs the seed (live services override this to reload from the server).
+- `isLocal == true`, `connectionLabel == 'Sample Data'`.
+- Rows are plain maps keyed by column name; the original `_id` JSON key becomes the `id`
+  primary-key column.
+
+### Seed data (2 databases, 6 tables)
+
+**Database `library`** (schema `public`)
+
+| Table | Rows | Notes |
+|---|---|---|
+| `books` | 2 | `id`, `title`, `author`, `isbn`, `published_year`, `publisher_id`, `genre_ids`, `copies_available`, `rating` |
+| `publishers` | 2 | `id`, `name`, `city`, `country`, `founded_year` |
+| `genres` | 3 | `id`, `name`, `description` |
+
+**Database `social_networks`** (schema `public`)
+
+| Table | Rows | Notes |
+|---|---|---|
+| `users` | 2 | `id`, `username`, `email`, nested `profile`, `followers_count`, `created_at` |
+| `posts` | 2 | `id`, `author_id`, `content`, `tags`, `likes_count`, `created_at` |
+| `comments` | 2 | `id`, `post_id`, `author_id`, `text`, `created_at` |
+
+**JSON ⇄ Dart mirroring (invariant 3):** `sample_library.json` feeds `library`,
+`sample_social_network.json` feeds `social_networks`. The JSON files use extended JSON
+(`{"$oid": …}`, `{"$date": …}`) and are **not loaded at runtime** — the Dart literals in
+`seedSampleData()` are a hand-mirrored copy (`$oid` → textual `id`, `$date` → ISO-8601 with
+`.000Z`). Edit both or neither.
+
+## Query semantics (`lib/utils/sql_query.dart`)
+
+`SqlQueryOptions` is mutable: `where`, `columns = '*'`, `orderBy`, `offset = 0`, `limit = 20`,
+plus `copyWith(...)`. `queryTable(table, options)` applies WHERE → ORDER BY → OFFSET/LIMIT →
+column selection and returns a `SqlQueryResult` (`rows`, `totalCount`, `executionTimeMs`,
+`columns`, `message`, `hasMore`, `totalIsExact`). `totalCount` is the post-WHERE count before
+pagination; `hasMore` reports whether a further OFFSET would return rows. Invalid input must
+yield an empty result rather than throwing out of `build()`.
+
+`executeSql(sql, {db, schema, maxRows, offset})` is paged when `maxRows` is supplied. The local
+engine clamps a SELECT's LIMIT to `maxRows` and stacks `offset` with any OFFSET in the
+statement. Live services wrap the SELECT in
+`SELECT * FROM (<statement>) AS _rusa_limited LIMIT maxRows + 1 OFFSET offset`, then drop the
+extra row and set `hasMore` — only one page is ever materialised. For those live pages
+`totalIsExact` is false and `totalCount` is a lower bound (rows seen so far, plus one when
+more remain). Both drivers time the statement with a `Stopwatch` and report it as
+`SqlQueryResult.executionTimeMs`; `loadRows` records the round-trip in
+`SqlTable.lastQueryMs` for the row views. The Query tab uses 200 rows per page; `executeSql`
+called **without** `maxRows` is uncapped — that is how "Export everything" fetches beyond the
+page. The sample engine follows the same rule: with no `maxRows` (and no `LIMIT` in the
+statement) it returns every matching row. Raw SQL is the replacement for
+the old aggregation pipeline builder, and the Query tab replaces the former docked SQL prompt.
+
+Paging depends on `isReadOnlySqlStatement`, so it ignores leading whitespace and comments
+(`-- …`, `/* … */`) before matching `SELECT | WITH | VALUES | TABLE | (`. Previously a comment
+above the statement made the query uncapped: every row was fetched and Previous/Next
+disappeared. `capSqlStatement` also surrounds the inner statement with newlines so a trailing
+`-- comment` cannot comment out the closing `) AS _rusa_limited LIMIT …`. Both drivers call
+`pagedQueryResult` (`utils/sql_result_limit.dart`) so the extra-row drop and the `hasMore`
+maths live in one tested place.
+
+## Importing rows
+
+`importRows(db, schema, table, rows, {mode, conflict})` is the single write path
+behind the Import dialog (JSON/CSV/SQL), so append/replace and duplicate handling
+behave the same everywhere:
+
+- `SqlImportMode.replace` deletes every existing row first; `append` keeps them.
+- `SqlImportConflict.keepFirst` keeps the row already in the table and discards the
+  imported duplicate; `keepLast` overwrites it (last write wins).
+- PostgreSQL runs the batch inside `runTx`, using `DELETE` for replace and either
+  `ON CONFLICT DO NOTHING` (keepFirst) or `ON CONFLICT (pk) DO UPDATE SET …`
+  (keepLast). MySQL uses a `START TRANSACTION`/`COMMIT` pair with `INSERT IGNORE`
+  or `ON DUPLICATE KEY UPDATE`. The sample engine applies the same rules in Dart.
+- `SqlImportResult` reports `written`, `skipped` and whether the table was `cleared`;
+  the dialog shows them as `summary`. Tables without a primary key are rejected
+  (`canEdit` is false).
+- Every engine calls `onProgress(done, total)` after each row, including skipped
+  duplicates. The sample engine yields every 25 rows so a large local import can
+  repaint; live services already yield on each statement.
+
+SQL input is parsed by `parseSqlInsertRows` (`lib/utils/sql_import_parser.dart`):
+`INSERT INTO … (cols) VALUES (…), (…);` only, with strings/numbers/booleans/NULL and
+`::type` casts; other statements in a dump are ignored, and INSERTs without a column
+list fall back to the target table's catalogue columns.
+
+The Export dialog writes the same dialect with `buildSqlInsertStatements`
+(`lib/utils/sql_export.dart`): one `INSERT` per row, escaped string literals,
+`TRUE`/`FALSE`/`NULL`, ISO-8601 `DateTime`s and nested values as JSON text. It
+round-trips through the parser, so exported SQL can be imported again.
+
+## Relations, triggers and functions
+
+The catalogue load is best-effort for all three, like partitions:
+
+- PostgreSQL: foreign keys from `pg_constraint` (with `confupdtype`/`confdeltype` mapped to
+  `NO ACTION` / `RESTRICT` / `CASCADE` / `SET NULL` / `SET DEFAULT`), triggers from
+  `pg_trigger` (decoding `tgtype` into timing + events, statement from `pg_get_triggerdef`),
+  functions from `pg_proc` (`pg_get_functiondef`, identity arguments, result and language).
+- MySQL/MariaDB: `information_schema.KEY_COLUMN_USAGE` + `REFERENTIAL_CONSTRAINTS`,
+  `information_schema.TRIGGERS`, and `information_schema.ROUTINES` (the body is wrapped in a
+  `CREATE FUNCTION` because MySQL does not expose the original `SHOW CREATE FUNCTION` text).
+- Sample data seeds `books.publisher_id → publishers.id`, the social posts/comments FKs, three
+  triggers and three functions (`set_updated_at`, `search_books`,
+  `posts_search_vector_refresh`).
+
+Functions load once per schema (only on the detailed pass, not while connecting) and live in
+`SqlSchema.functions`; the sidebar lists them and `_openFunctionTab` shows their definition.
+`SqlTable.relations` / `triggers` feed the Relations and Triggers tabs.
+
+## `analyzeSchema` output
+
+Returns `List<SchemaFieldStat>` — one entry per column, in catalogue order first and then
+first-seen order from the rows. Per column:
+- `name`/`path`, `types: List<SchemaFieldTypeStat>` (`{type, count, percentage}`); the
+  declared SQL type is preferred, with runtime fallbacks `INTEGER | NUMERIC | BOOLEAN |
+  ARRAY | JSON | TEXT | NULL`.
+- `totalValues`, `missingCount`, `missingPercentage`, `distinctCount`, `sampleValues`
+  (first 3), `min`/`max` (numeric only, else null).
+
+Percentages are integer floors over the table's row count. The engine still exposes this for
+raw diagnostics, but the **Structure** tab reads `SqlTable.columns` directly.
+
+## Structure changes
+
+`buildColumnAlterStatements(...)` in `lib/utils/sql_alter.dart` is the single source of truth for
+column DDL. It takes a `SqlColumnChange` (`add`, `edit`, or `delete`) plus the active
+`SqlDialect`, and returns the exact statements shown in `ColumnSqlConfirmationModal` and then
+executed by `applyColumnChange`:
+
+- PostgreSQL uses `ADD COLUMN`, `RENAME COLUMN`, `ALTER COLUMN … TYPE/SET/DROP NOT NULL/SET DEFAULT`,
+  plus separate `COMMENT ON COLUMN` / `IS NULL` statements.
+- MySQL/MariaDB uses one `ADD COLUMN` / `MODIFY COLUMN` clause per change (or `CHANGE COLUMN`
+  when the name changes), with inline `COMMENT`.
+- Identifiers are quoted per dialect (`"..."` vs `` `...` ``), and user-entered defaults are
+  quoted unless they are already SQL literals/expressions.
+
+The sample engine applies changes to its in-memory mirror; live services reload the catalogue
+after the statements succeed. Primary-key columns cannot be deleted, and the form keeps them
+`NOT NULL`.
+
+## Models (`lib/models/sql_models.dart`)
+
+| Class | Purpose |
+|---|---|
+| `SqlDialect` | `postgres` (label `PostgreSQL`, scheme `postgresql`, port 5432) / `mysql` (label `MySQL / MariaDB`, scheme `mysql`, port 3306); `fromScheme` |
+| `SqlImportMode` / `SqlImportConflict` / `SqlImportResult` | `append|replace`; `keepFirst|keepLast`; `written`, `skipped`, `cleared`, `summary`. Used by the Import dialog's options. |
+| `SqlConnectionProfile` | `id, name, dialect, host, port, database, username, password, sslMode, uri, favorite, lastConnected, readOnly, legacy, ssh?`; `composeUri`, `parse`, `copyWith`, `toJson`/`fromJson` |
+| `SshTunnelConfig` | `host, port, username, password, usePrivateKey, privateKeyPath, passphrase`; `isConfigured`, `validationError`, `copyWith`, `toJson`/`fromJson`. Stored beside the URI (an SSH tunnel is not part of a SQL connection string); `null` = direct connection. |
+| `SqlColumn` | `name, type, nullable, isPrimaryKey, defaultValue, comment`; `copyWith` |
+| `SqlColumnChange` | `kind` (`add`/`edit`/`delete`), `column`, `original`; factories `add`, `edit`, `delete` |
+| `SqlRow` | `id` (string primary key) + mutable `data` map; `fromMap`, `operator []`, `toMap` |
+| `SqlIndex` | `name, columns, unique, primary, sizeKb` |
+| `SqlPartition` | `name, strategy, bounds, rowCount?, sizeKb?`; `copyWith`, `toJson`/`fromJson`. `bounds` stores the dialect's clause fragment (`FOR VALUES FROM … TO …` for PostgreSQL, `VALUES LESS THAN …` / `IN …` for MySQL). |
+| `SqlRelation` | `name` (constraint), `column`, `foreignSchema`, `foreignTable`, `foreignColumn`, `onUpdate`, `onDelete` |
+| `SqlTrigger` | `name`, `timing` (BEFORE/AFTER/INSTEAD OF), `events`, `statement`; `eventLabel` |
+| `SqlFunction` | `name`, `schemaName`, `arguments`, `returnType`, `language`, `definition`; `qualifiedName`, `signature` |
+| `SqlTable` | `name, schemaName, rows, columns, indexes, partitions, relations, triggers, isView, viewDefinition, viewDefinitionError, primaryKey, rowCount, isLoading, loadError, lastQueryMs` |
+| `SqlSchema` | `name`, `tables` map, `functions` map, `tableList`, `functionList` |
+| `SqlDatabase` | `name`, `schemas` map, `schemaList`, `allTables`, `allFunctions`, `schema()`, `table()`, `function()` |
+| `SqlQueryOptions` / `SqlQueryResult` | see query semantics above |
+| `SchemaFieldTypeStat` / `SchemaFieldStat` | see `analyzeSchema` above |
+
+`SqlTable.viewDefinition` always stores the bare SELECT body, even when a live service
+read a full `CREATE VIEW` statement from the catalog. PostgreSQL loads it with a
+`pg_class`/`pg_namespace` lookup instead of a `regclass` cast, so schemas with punctuation
+work. `buildViewDdl` renders `CREATE OR REPLACE VIEW … AS <SELECT>;` and
+`viewSelectStatement` normalizes input before `createView`/`updateView`, so the engine
+never executes a doubly wrapped statement.
+
+`refreshViewDefinition(db, schema, name)` (declared on `SqlEngine`, no-op in the sample
+engine) reloads a single view's body on demand. The DDL tab calls it when the definition
+is missing or previously failed, and its **Reload** action forces it again, so a view no
+longer depends on the connect-time catalogue pass. If every catalog lookup fails,
+`viewDefinitionError` carries the last server error into the DDL tab instead of a bare
+empty `AS`.
+
+`SqlConnectionProfile.fromJson` keeps profiles written by MongoDB-only builds and marks them
+`legacy: true`; the connection dialog labels those unsupported instead of dropping them.
+`lib/models/collection_tab.dart` still holds the per-tab UI state (database, schema, table,
+active section, view mode, query options).
+
+## Live services
+
+### `PostgresService` (`lib/services/postgres_service.dart`)
+
+- `class PostgresService extends SqlEngineBase`.
+- `static Future<PostgresService> connect(SqlConnectionProfile profile)`,
+  `static Future<void> test(SqlConnectionProfile profile)`.
+- `test()` opens a connection and runs `SELECT 1`. `connect()` opens the primary connection and
+  loads only database/schema/table **names**, so the modal closes quickly even on a large
+  server. The shell then calls `reload()` in the background to add columns, primary keys,
+  indexes, view definitions and (for tables) partition metadata; tables show a spinner
+  (`SqlTable.isLoading`) until done.
+- **SSH tunnels** (`lib/services/ssh_tunnel.dart`): when `profile.ssh` is set, `connect()` and
+  `test()` open an `SshTunnel` first (dartssh2, password or PEM key) and point the driver at
+  `tunnel.localHost:tunnel.localPort`; every database is reached through that one session. The
+  service closes the tunnel in `dispose()`. The database host/port are resolved from the SSH
+  server, so the profile's `host` may be a private address.
+- Maintains one `postgres` connection per database (`_connectionFor`), opened on demand.
+- `reload()` is the full catalogue pass and preserves already-loaded tables while filling in
+  metadata, so the background pass does not blank the sidebar.
+- `loadRows` builds a `SELECT` with `WHERE`/`ORDER BY`/`LIMIT`/`OFFSET` from `SqlQueryOptions`;
+  `executeSql` runs the typed statement; mutations replay to the server then `notifyChanged()`.
+- DDL uses `CREATE/DROP/ALTER TABLE`, `CREATE OR REPLACE VIEW`, index statements, and
+  partition statements (`CREATE TABLE … PARTITION OF`, `ALTER TABLE … RENAME TO`,
+  `DROP TABLE` for a partition). Partition metadata is best-effort: a catalog failure
+  leaves `SqlTable.partitions` empty without failing the rest of the table load.
+
+### `MysqlService` (`lib/services/mysql_service.dart`)
+
+- `class MysqlService extends SqlEngineBase`.
+- `static Future<MysqlService> connect(SqlConnectionProfile profile)`,
+  `static Future<void> test(SqlConnectionProfile profile)`.
+- One schema per database named after the database; `_query` wraps the `mysql1` connection.
+- Uses the same fast-connect / background-detail pass as `PostgresService`, and mirrors tables,
+  columns, indexes, partitions and view definitions with the same async CRUD/DDL/query surface.
+  Partition DDL uses `ALTER TABLE … ADD/DROP/REORGANIZE PARTITION`; HASH/KEY partitions cannot
+  be renamed in place and the service surfaces that error verbatim.
+
+Both services report driver failures through `reportError` (→ `onError`/`lastError`) and let
+the connection modal show the returned message. Never invent legacy Mongo-style error codes.
+
+## Migration note
+
+Legacy profiles from MongoDB-only builds survive in encrypted storage because
+`appPreferences` calls `SqlConnectionProfile.fromJson` for every stored entry. They are kept
+in the saved list with `legacy: true` and labelled unsupported in `ConnectionModal`; the user
+can delete them or edit them into a valid PostgreSQL/MySQL profile.

@@ -1,0 +1,760 @@
+import 'package:flutter/widgets.dart';
+
+import '../icons/compass_svg_icons.dart';
+import '../models/sql_models.dart';
+import '../theme/compass_colors.dart';
+import '../theme/compass_density.dart';
+import '../theme/compass_theme.dart';
+import '../theme/compass_typography.dart';
+import 'compass_hover.dart';
+import 'compass_icon_button.dart';
+import 'compass_spinner.dart';
+import 'compass_text_menu.dart';
+
+/// Three-level database → schema → table navigator.
+///
+/// The sidebar reads the synchronous mirror exposed by the engine, so it can
+/// rebuild during `build()` without any asynchronous work of its own. Every
+/// mutation is delegated to the host through the callbacks below.
+class CompassSidebar extends StatefulWidget {
+  final List<SqlDatabase> databases;
+  final String? selectedDb;
+  final String? selectedSchema;
+  final String? selectedTable;
+
+  final void Function(String db, String schema, String table) onOpenTable;
+  final void Function(String db, String schema, String function)?
+      onOpenFunction;
+  final VoidCallback onRefresh;
+
+  final ValueChanged<String>? onCreateDatabase;
+  final void Function(String db, String schema)? onCreateTable;
+  final ValueChanged<String>? onRenameDatabase;
+  final void Function(String db, String schema, String oldName, String newName)?
+      onRenameTable;
+  final ValueChanged<String>? onDropDatabase;
+  final void Function(String db, String schema, String table)? onDropTable;
+
+  const CompassSidebar({
+    super.key,
+    required this.databases,
+    required this.selectedDb,
+    required this.selectedSchema,
+    required this.selectedTable,
+    required this.onOpenTable,
+    this.onOpenFunction,
+    required this.onRefresh,
+    this.onCreateDatabase,
+    this.onCreateTable,
+    this.onRenameDatabase,
+    this.onRenameTable,
+    this.onDropDatabase,
+    this.onDropTable,
+  });
+
+  @override
+  State<CompassSidebar> createState() => _CompassSidebarState();
+}
+
+class _CompassSidebarState extends State<CompassSidebar> {
+  /// Only the bundled sample databases and their default schema start open;
+  /// everything else is collapsed until the user touches it.
+  final Set<String> _expandedDbs = <String>{'library', 'social_networks'};
+  final Set<String> _expandedSchemas = <String>{
+    'library.public',
+    'social_networks.public',
+  };
+
+  String _searchQuery = '';
+  final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocus = FocusNode(debugLabel: 'sidebar-search');
+
+  /// Anchors the hand-rolled copy/paste menu to the search field.
+  final LayerLink _searchMenuAnchor = LayerLink();
+
+  CompassTheme get _theme => CompassTheme.of(context);
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    _searchFocus.dispose();
+    super.dispose();
+  }
+
+  void _toggleDb(String db) {
+    setState(() {
+      if (!_expandedDbs.remove(db)) _expandedDbs.add(db);
+    });
+  }
+
+  void _toggleSchema(String db, String schema) {
+    final key = '$db.$schema';
+    setState(() {
+      if (!_expandedSchemas.remove(key)) _expandedSchemas.add(key);
+    });
+  }
+
+  String _defaultSchema(SqlDatabase db) {
+    if (db.schemaList.isEmpty) return 'public';
+    for (final schema in db.schemaList) {
+      if (schema.name == 'public') return schema.name;
+    }
+    return db.schemaList.first.name;
+  }
+
+  /// Filters the tree to the search query.
+  ///
+  /// A node is kept when its own name matches (then its whole subtree is shown,
+  /// so a matched database/schema stays browsable) or when one of its
+  /// descendants matches. Non-matching siblings are hidden — searching
+  /// "users" shows the `users` table only, not every table of its schema.
+  List<_SidebarDatabase> _filteredTree() {
+    final query = _searchQuery.trim().toLowerCase();
+    bool matches(String name) =>
+        query.isEmpty || name.toLowerCase().contains(query);
+
+    final result = <_SidebarDatabase>[];
+    for (final db in widget.databases) {
+      final dbMatches = matches(db.name);
+      final schemas = <_SidebarSchema>[];
+      for (final schema in db.schemaList) {
+        final schemaMatches = dbMatches || matches(schema.name);
+        final tables = schema.tableList
+            .where((table) => schemaMatches || matches(table.name))
+            .toList()
+          ..sort(
+            (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+          );
+        final functions = schema.functionList
+            .where((function) => schemaMatches || matches(function.name))
+            .toList()
+          ..sort(
+            (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+          );
+        if (schemaMatches || tables.isNotEmpty || functions.isNotEmpty) {
+          schemas.add(_SidebarSchema(schema, tables, functions));
+        }
+      }
+      if (dbMatches || schemas.isNotEmpty) {
+        result.add(_SidebarDatabase(db, schemas));
+      }
+    }
+    return result
+      ..sort((a, b) => a.database.name.toLowerCase().compareTo(
+            b.database.name.toLowerCase(),
+          ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final density = CompassDensity.of(context);
+    final filtered = _filteredTree();
+    final searching = _searchQuery.trim().isNotEmpty;
+
+    // On a phone the drawer takes most of the screen: the three-level tree
+    // needs room for finger-sized action buttons.
+    final drawerWidth = density.isTouch
+        ? (MediaQuery.maybeOf(context)?.size.width ?? 360.0) * 0.85
+        : 256.0;
+
+    return Container(
+      width: drawerWidth.clamp(0.0, 320.0),
+      decoration: BoxDecoration(
+        color: _theme.bgSidebar,
+        border: Border(right: BorderSide(color: _theme.border, width: 1.0)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Header: title, actions, search input.
+          Container(
+            padding: const EdgeInsets.all(12.0),
+            decoration: BoxDecoration(
+              border:
+                  Border(bottom: BorderSide(color: _theme.border, width: 1.0)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Row(
+                      children: [
+                        CompassSvg(
+                          svgString: CompassSvgIcons.layers,
+                          size: 14.0,
+                          color: _theme.accent,
+                        ),
+                        const SizedBox(width: 6.0),
+                        Text(
+                          'DATABASES',
+                          style: CompassTypography.badge(
+                              color: _theme.textSecondary),
+                        ),
+                      ],
+                    ),
+                    Row(
+                      children: [
+                        CompassIconButton(
+                          svgString: CompassSvgIcons.rotateCcw,
+                          onTap: widget.onRefresh,
+                          size: 14.0,
+                          padding: 4.0,
+                          color: _theme.textMuted,
+                          semanticLabel: 'Refresh databases',
+                        ),
+                        if (widget.onCreateDatabase != null) ...[
+                          const SizedBox(width: 4.0),
+                          CompassIconButton(
+                            svgString: CompassSvgIcons.plus,
+                            onTap: () => widget.onCreateDatabase
+                                ?.call(widget.selectedDb ?? ''),
+                            size: 16.0,
+                            padding: 4.0,
+                            color: _theme.accent,
+                            semanticLabel: 'Create database',
+                          ),
+                        ],
+                      ],
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8.0),
+                Container(
+                  height: density.isTouch ? 44.0 : 32.0,
+                  padding: const EdgeInsets.symmetric(horizontal: 8.0),
+                  decoration: BoxDecoration(
+                    color: _theme.bgInput,
+                    borderRadius: BorderRadius.circular(6.0),
+                    border: Border.all(color: _theme.border, width: 1.0),
+                  ),
+                  child: Row(
+                    children: [
+                      CompassSvg(
+                        svgString: CompassSvgIcons.search,
+                        size: 13.0,
+                        color: _theme.textMuted,
+                      ),
+                      const SizedBox(width: 8.0),
+                      Expanded(
+                        child: CompositedTransformTarget(
+                          link: _searchMenuAnchor,
+                          child: EditableText(
+                            controller: _searchController,
+                            focusNode: _searchFocus,
+                            style: CompassTypography.bodyRegular(
+                                color: _theme.textPrimary),
+                            cursorColor: _theme.accent,
+                            backgroundCursorColor: _theme.bgInput,
+                            onChanged: (value) =>
+                                setState(() => _searchQuery = value),
+                            onTapOutside: (event) =>
+                                compassHandleTapOutside(event, _searchFocus),
+                            contextMenuBuilder:
+                                compassTextContextMenuBuilderFor(
+                              _searchMenuAnchor,
+                              density: density,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          // Scrollable database / schema / table tree.
+          Expanded(
+            child: SingleChildScrollView(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 6.0, vertical: 8.0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final db in filtered) _buildDatabaseItem(db, searching),
+                  if (filtered.isEmpty && searching)
+                    Padding(
+                      padding: const EdgeInsets.all(12.0),
+                      child: Text(
+                        'No databases, schemas or tables match the search',
+                        style:
+                            CompassTypography.caption(color: _theme.textMuted),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+
+          // Footer: create database action.
+          if (widget.onCreateDatabase != null)
+            Container(
+              padding: const EdgeInsets.all(12.0),
+              decoration: BoxDecoration(
+                color: _theme.bgPanel,
+                border:
+                    Border(top: BorderSide(color: _theme.border, width: 1.0)),
+              ),
+              child: GestureDetector(
+                onTap: () =>
+                    widget.onCreateDatabase?.call(widget.selectedDb ?? ''),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(vertical: 8.0),
+                  decoration: BoxDecoration(
+                    color: _theme.bgSubtle,
+                    borderRadius: BorderRadius.circular(6.0),
+                    border: Border.all(color: _theme.border, width: 1.0),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      CompassSvg(
+                        svgString: CompassSvgIcons.plus,
+                        size: 14.0,
+                        color: _theme.accent,
+                      ),
+                      const SizedBox(width: 6.0),
+                      Text(
+                        'Create Database',
+                        style:
+                            CompassTypography.header(color: _theme.textPrimary),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDatabaseItem(_SidebarDatabase entry, bool searching) {
+    final db = entry.database;
+    final expanded = searching || _expandedDbs.contains(db.name);
+    final selected = widget.selectedDb == db.name &&
+        widget.selectedSchema == null &&
+        widget.selectedTable == null;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 2.0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          CompassHover(
+            onTap: () => _toggleDb(db.name),
+            builder: (hovered) => Container(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 8.0, vertical: 6.0),
+              decoration: BoxDecoration(
+                color: selected
+                    ? _theme.bgSubtle
+                    : (hovered ? _theme.bgHover : const Color(0x00000000)),
+                borderRadius: BorderRadius.circular(6.0),
+              ),
+              child: Row(
+                children: [
+                  CompassIconButton(
+                    svgString: expanded
+                        ? CompassSvgIcons.chevronDown
+                        : CompassSvgIcons.chevronRight,
+                    onTap: () => _toggleDb(db.name),
+                    size: 13.0,
+                    padding: 0.0,
+                    color: _theme.textMuted,
+                    semanticLabel:
+                        expanded ? 'Collapse ${db.name}' : 'Expand ${db.name}',
+                  ),
+                  const SizedBox(width: 6.0),
+                  CompassSvg(
+                    svgString: CompassSvgIcons.database,
+                    size: 14.0,
+                    color: _theme.accent,
+                  ),
+                  const SizedBox(width: 6.0),
+                  Expanded(
+                    child: Text(
+                      db.name,
+                      overflow: TextOverflow.ellipsis,
+                      maxLines: 1,
+                      style: selected
+                          ? CompassTypography.header(color: _theme.textPrimary)
+                          : CompassTypography.bodyMedium(
+                              color: _theme.textSecondary),
+                    ),
+                  ),
+                  if (widget.onRenameDatabase != null) ...[
+                    CompassIconButton(
+                      svgString: CompassSvgIcons.pencil,
+                      onTap: () => widget.onRenameDatabase!(db.name),
+                      size: 12.0,
+                      padding: 0.0,
+                      color: _theme.textMuted,
+                      semanticLabel: 'Rename ${db.name}',
+                    ),
+                    const SizedBox(width: 6.0),
+                  ],
+                  if (widget.onDropDatabase != null)
+                    CompassIconButton(
+                      svgString: CompassSvgIcons.trash,
+                      onTap: () => widget.onDropDatabase!(db.name),
+                      size: 13.0,
+                      padding: 0.0,
+                      color: _theme.textMuted,
+                      semanticLabel: 'Drop ${db.name}',
+                    ),
+                ],
+              ),
+            ),
+          ),
+          if (expanded)
+            Container(
+              margin: const EdgeInsets.only(left: 16.0),
+              padding: const EdgeInsets.only(left: 8.0, top: 2.0),
+              decoration: BoxDecoration(
+                border:
+                    Border(left: BorderSide(color: _theme.border, width: 1.0)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (entry.schemas.isEmpty && !searching)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                          vertical: 4.0, horizontal: 8.0),
+                      child: Text(
+                        'No schemas',
+                        style:
+                            CompassTypography.caption(color: _theme.textMuted),
+                      ),
+                    )
+                  else
+                    for (final schema in entry.schemas)
+                      _buildSchemaItem(db, schema, searching),
+                  if (widget.onCreateTable != null)
+                    GestureDetector(
+                      onTap: () =>
+                          widget.onCreateTable!(db.name, _defaultSchema(db)),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8.0, vertical: 4.0),
+                        child: Row(
+                          children: [
+                            CompassSvg(
+                              svgString: CompassSvgIcons.plus,
+                              size: 11.0,
+                              color: _theme.textMuted,
+                            ),
+                            const SizedBox(width: 6.0),
+                            Expanded(
+                              child: Text(
+                                'Create Table',
+                                overflow: TextOverflow.ellipsis,
+                                maxLines: 1,
+                                style: CompassTypography.caption(
+                                    color: _theme.textMuted),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSchemaItem(
+    SqlDatabase db,
+    _SidebarSchema entry,
+    bool searching,
+  ) {
+    final schema = entry.schema;
+    final key = '${db.name}.${schema.name}';
+    final expanded = searching || _expandedSchemas.contains(key);
+    final selected = widget.selectedDb == db.name &&
+        widget.selectedSchema == schema.name &&
+        widget.selectedTable == null;
+    final tables = entry.tables;
+    final functions = entry.functions;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 2.0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          CompassHover(
+            onTap: () => _toggleSchema(db.name, schema.name),
+            builder: (hovered) => Container(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 8.0, vertical: 5.0),
+              decoration: BoxDecoration(
+                color: selected
+                    ? _theme.bgSubtle
+                    : (hovered ? _theme.bgHover : const Color(0x00000000)),
+                borderRadius: BorderRadius.circular(6.0),
+              ),
+              child: Row(
+                children: [
+                  CompassIconButton(
+                    svgString: expanded
+                        ? CompassSvgIcons.chevronDown
+                        : CompassSvgIcons.chevronRight,
+                    onTap: () => _toggleSchema(db.name, schema.name),
+                    size: 11.0,
+                    padding: 0.0,
+                    color: _theme.textMuted,
+                    semanticLabel: expanded
+                        ? 'Collapse schema ${schema.name}'
+                        : 'Expand schema ${schema.name}',
+                  ),
+                  const SizedBox(width: 6.0),
+                  CompassSvg(
+                    svgString: CompassSvgIcons.layers,
+                    size: 13.0,
+                    color: _theme.textMuted,
+                  ),
+                  const SizedBox(width: 6.0),
+                  Expanded(
+                    child: Text(
+                      schema.name,
+                      overflow: TextOverflow.ellipsis,
+                      maxLines: 1,
+                      style: selected
+                          ? CompassTypography.bodyMedium(color: _theme.accent)
+                          : CompassTypography.bodyRegular(
+                              color: _theme.textSecondary),
+                    ),
+                  ),
+                  const SizedBox(width: 4.0),
+                  Text(
+                    '${tables.length}',
+                    style: CompassTypography.monoSmall(color: _theme.textMuted),
+                  ),
+                  if (widget.onCreateTable != null) ...[
+                    const SizedBox(width: 6.0),
+                    CompassIconButton(
+                      svgString: CompassSvgIcons.plus,
+                      onTap: () => widget.onCreateTable!(db.name, schema.name),
+                      size: 12.0,
+                      padding: 0.0,
+                      color: _theme.textMuted,
+                      semanticLabel: 'Create table in ${schema.name}',
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          if (expanded)
+            Container(
+              margin: const EdgeInsets.only(left: 14.0),
+              padding: const EdgeInsets.only(left: 8.0, top: 2.0),
+              decoration: BoxDecoration(
+                border:
+                    Border(left: BorderSide(color: _theme.border, width: 1.0)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (tables.isEmpty && !searching)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                          vertical: 4.0, horizontal: 8.0),
+                      child: Text(
+                        'No tables',
+                        style:
+                            CompassTypography.caption(color: _theme.textMuted),
+                      ),
+                    )
+                  else
+                    for (final table in tables)
+                      _buildTableItem(db.name, schema.name, table),
+                  if (functions.isNotEmpty &&
+                      widget.onOpenFunction != null) ...[
+                    const SizedBox(height: 4.0),
+                    Padding(
+                      padding: const EdgeInsets.only(left: 8.0, bottom: 2.0),
+                      child: Text(
+                        'FUNCTIONS',
+                        style: CompassTypography.monoBold(
+                            color: _theme.textMuted, size: 9.0),
+                      ),
+                    ),
+                    for (final function in functions)
+                      _buildFunctionItem(db.name, schema.name, function),
+                  ],
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTableItem(String db, String schema, SqlTable table) {
+    final selected = widget.selectedDb == db &&
+        widget.selectedSchema == schema &&
+        widget.selectedTable == table.name;
+
+    return CompassHover(
+      onTap: () => widget.onOpenTable(db, schema, table.name),
+      builder: (hovered) => Container(
+        margin: const EdgeInsets.only(bottom: 2.0),
+        padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 5.0),
+        decoration: BoxDecoration(
+          color: selected
+              ? _theme.greenBadgeBg
+              : (hovered ? _theme.bgHover : const Color(0x00000000)),
+          borderRadius: BorderRadius.circular(6.0),
+          border: selected
+              ? Border.all(color: _theme.greenBadgeBorder, width: 1.0)
+              : null,
+        ),
+        child: Row(
+          children: [
+            CompassSvg(
+              svgString:
+                  table.isView ? CompassSvgIcons.eye : CompassSvgIcons.table,
+              size: 13.0,
+              color: table.isView
+                  ? CompassColors.warningAmber
+                  : (selected ? _theme.accent : _theme.textMuted),
+            ),
+            const SizedBox(width: 6.0),
+            Expanded(
+              child: Text(
+                table.name,
+                overflow: TextOverflow.ellipsis,
+                maxLines: 1,
+                style: selected
+                    ? CompassTypography.bodyMedium(color: _theme.accent)
+                    : CompassTypography.bodyRegular(
+                        color: _theme.textSecondary),
+              ),
+            ),
+            const SizedBox(width: 4.0),
+            _buildTableCount(table),
+            if (widget.onRenameTable != null) ...[
+              const SizedBox(width: 6.0),
+              CompassIconButton(
+                svgString: CompassSvgIcons.pencil,
+                onTap: () => _requestRename(db, schema, table),
+                size: 11.0,
+                padding: 0.0,
+                color: _theme.textMuted,
+                semanticLabel: 'Rename ${table.name}',
+              ),
+            ],
+            if (widget.onDropTable != null) ...[
+              const SizedBox(width: 4.0),
+              CompassIconButton(
+                svgString: CompassSvgIcons.trash,
+                onTap: () => widget.onDropTable!(db, schema, table.name),
+                size: 12.0,
+                padding: 0.0,
+                color: _theme.textMuted,
+                semanticLabel: 'Drop ${table.name}',
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Rename needs a new name, which the sidebar does not collect. An empty
+  /// [newName] asks the host to open its rename form for this table.
+  Widget _buildFunctionItem(
+    String db,
+    String schema,
+    SqlFunction function,
+  ) {
+    final selected = widget.selectedDb == db &&
+        widget.selectedSchema == schema &&
+        widget.selectedTable == function.name;
+
+    return CompassHover(
+      onTap: () => widget.onOpenFunction?.call(db, schema, function.name),
+      builder: (hovered) => Container(
+        margin: const EdgeInsets.only(bottom: 2.0),
+        padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 5.0),
+        decoration: BoxDecoration(
+          color: selected
+              ? _theme.greenBadgeBg
+              : (hovered ? _theme.bgHover : const Color(0x00000000)),
+          borderRadius: BorderRadius.circular(6.0),
+          border: selected
+              ? Border.all(color: _theme.greenBadgeBorder, width: 1.0)
+              : null,
+        ),
+        child: Row(
+          children: [
+            CompassSvg(
+              svgString: CompassSvgIcons.code,
+              size: 13.0,
+              color: selected ? _theme.accent : _theme.textMuted,
+            ),
+            const SizedBox(width: 6.0),
+            Expanded(
+              child: Text(
+                function.signature,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: selected
+                    ? CompassTypography.monoMedium(color: _theme.accent)
+                    : CompassTypography.monoSmall(color: _theme.textSecondary),
+              ),
+            ),
+            if (function.returnType.isNotEmpty)
+              Text(
+                function.returnType,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: CompassTypography.caption(color: _theme.textMuted),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _requestRename(String db, String schema, SqlTable table) {
+    widget.onRenameTable?.call(db, schema, table.name, '');
+  }
+
+  Widget _buildTableCount(SqlTable table) {
+    if (table.isLoading) {
+      return CompassSpinner(size: 11.0, color: _theme.textMuted);
+    }
+    final int? count =
+        table.rowCount ?? (table.rows.isNotEmpty ? table.rows.length : null);
+    return Text(
+      count?.toString() ?? '—',
+      style: CompassTypography.monoSmall(color: _theme.textMuted),
+    );
+  }
+}
+
+/// A schema plus the children that survived the search filter.
+class _SidebarSchema {
+  const _SidebarSchema(this.schema, this.tables, this.functions);
+
+  final SqlSchema schema;
+  final List<SqlTable> tables;
+  final List<SqlFunction> functions;
+}
+
+/// A database plus the schemas/children that survived the search filter.
+class _SidebarDatabase {
+  const _SidebarDatabase(this.database, this.schemas);
+
+  final SqlDatabase database;
+  final List<_SidebarSchema> schemas;
+}

@@ -1,0 +1,95 @@
+// Unit tests for the SQL INSERT serializer used by the Export dialog.
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rusa_sql/utils/sql_export.dart';
+import 'package:rusa_sql/utils/sql_import_parser.dart';
+
+void main() {
+  test('writes one INSERT per row with escaped literals', () {
+    final sql = buildSqlInsertStatements(
+      'books',
+      const ['id', 'title', 'year', 'rating', 'active', 'note', 'meta'],
+      <Map<String, dynamic>>[
+        <String, dynamic>{
+          'id': 'b1',
+          'title': "O'Brien",
+          'year': 2020,
+          'rating': 4.5,
+          'active': true,
+          'note': null,
+          'meta': <String, dynamic>{'tag': 'x'},
+        },
+        <String, dynamic>{
+          'id': 'b2',
+          'title': 'Second',
+          'year': 2021,
+          'rating': 3,
+          'active': false,
+          'note': 'done',
+          'meta': const <dynamic>[],
+        },
+      ],
+    );
+
+    expect(
+      sql,
+      "INSERT INTO books (id, title, year, rating, active, note, meta) "
+      "VALUES ('b1', 'O''Brien', 2020, 4.5, TRUE, NULL, '{\"tag\":\"x\"}');\n"
+      "INSERT INTO books (id, title, year, rating, active, note, meta) "
+      "VALUES ('b2', 'Second', 2021, 3, FALSE, 'done', '[]');",
+    );
+  });
+
+  test('quotes identifiers only when needed and fills missing keys', () {
+    final sql = buildSqlInsertStatements(
+      'public.books',
+      const ['id', 'Display Name'],
+      <Map<String, dynamic>>[
+        <String, dynamic>{'id': 1},
+      ],
+    );
+
+    expect(
+      sql,
+      'INSERT INTO "public.books" (id, "Display Name") VALUES (1, NULL);',
+    );
+  });
+
+  test('serializes DateTime as an ISO string', () {
+    final sql = buildSqlInsertStatements(
+      'events',
+      const ['id', 'created'],
+      <Map<String, dynamic>>[
+        <String, dynamic>{
+          'id': 'e1',
+          'created': DateTime.utc(2026, 11, 23, 10, 30),
+        },
+      ],
+    );
+    expect(sql, contains("'2026-11-23T10:30:00.000Z'"));
+  });
+
+  test('exported statements parse back into the original rows', () {
+    final original = <Map<String, dynamic>>[
+      <String, dynamic>{'id': '1', 'title': "O'Brien", 'rating': 4.5},
+      <String, dynamic>{'id': '2', 'title': 'Two', 'rating': null},
+    ];
+    final sql = buildSqlInsertStatements(
+      'books',
+      const ['id', 'title', 'rating'],
+      original,
+    );
+
+    expect(parseSqlInsertRows(sql), original);
+  });
+
+  test('returns an empty string for no rows or no columns', () {
+    expect(buildSqlInsertStatements('t', const ['id'], const []), '');
+    expect(
+      buildSqlInsertStatements('t', const [], <Map<String, dynamic>>[
+        <String, dynamic>{'id': 1},
+      ]),
+      '',
+    );
+  });
+}

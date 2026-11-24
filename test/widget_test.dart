@@ -1,0 +1,2219 @@
+// Widget tests for the SQL-era Rusa app shell and its supporting views.
+
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:rusa_sql/app_info.dart';
+import 'package:rusa_sql/main.dart';
+import 'package:rusa_sql/icons/compass_svg_icons.dart';
+import 'package:rusa_sql/models/sql_models.dart';
+import 'package:rusa_sql/services/app_preferences.dart';
+import 'package:rusa_sql/services/database_engine.dart';
+import 'package:rusa_sql/services/sql_engine.dart';
+import 'package:rusa_sql/theme/compass_density.dart';
+import 'package:rusa_sql/theme/compass_theme.dart';
+import 'package:rusa_sql/theme/compass_theme_presets.dart';
+import 'package:rusa_sql/services/sample_sql_engine.dart';
+import 'package:rusa_sql/utils/sql_result_limit.dart';
+import 'package:rusa_sql/utils/sql_syntax_text_controller.dart';
+import 'package:rusa_sql/widgets/collection_tab_bar.dart';
+import 'package:rusa_sql/widgets/compass_icon_button.dart';
+import 'package:rusa_sql/widgets/compass_progress_bar.dart';
+import 'package:rusa_sql/widgets/compass_query_bar.dart';
+import 'package:rusa_sql/widgets/compass_sidebar.dart';
+import 'package:rusa_sql/widgets/modals/about_modal.dart';
+import 'package:rusa_sql/widgets/modals/compass_action_sheet.dart';
+import 'package:rusa_sql/widgets/modals/compass_modal.dart';
+import 'package:rusa_sql/widgets/modals/column_modal.dart';
+import 'package:rusa_sql/widgets/modals/column_sql_confirmation_modal.dart';
+import 'package:rusa_sql/widgets/modals/connection_modal.dart';
+import 'package:rusa_sql/widgets/modals/import_export_modal.dart';
+import 'package:rusa_sql/widgets/modals/drop_partition_modal.dart';
+import 'package:rusa_sql/widgets/modals/onboarding_modal.dart';
+import 'package:rusa_sql/widgets/modals/partition_modal.dart';
+import 'package:rusa_sql/widgets/views/document_json_view.dart';
+import 'package:rusa_sql/widgets/views/document_table_view.dart';
+import 'package:rusa_sql/widgets/views/document_tree_view.dart';
+import 'package:rusa_sql/widgets/views/indexes_view.dart';
+import 'package:rusa_sql/widgets/views/partitions_view.dart';
+import 'package:rusa_sql/widgets/views/relations_view.dart';
+import 'package:rusa_sql/widgets/views/triggers_view.dart';
+import 'package:rusa_sql/widgets/views/show_ddl_view.dart';
+import 'package:rusa_sql/widgets/views/structure_view.dart';
+import 'package:rusa_sql/widgets/views/aggregations_view.dart';
+
+/// Taps the close icon of the returning-user connection popup. Safe to call
+/// when the popup is already closed (e.g. on the first run).
+Future<void> closeConnectionPopup(WidgetTester tester) async {
+  // Let the stored EULA/onboarding flags load before looking at the overlays.
+  await tester.pump();
+  drainExceptions(tester);
+
+  final closeIcon = find.descendant(
+    of: find.byType(ConnectionModal),
+    matching: find.byWidgetPredicate(
+      (widget) =>
+          widget is CompassSvg && widget.svgString == CompassSvgIcons.close,
+    ),
+  );
+  if (closeIcon.evaluate().isEmpty) return;
+  await tester.tap(closeIcon.first);
+  await tester.pump();
+  drainExceptions(tester);
+}
+
+void drainExceptions(WidgetTester tester) {
+  for (var i = 0; i < 50 && tester.takeException() != null; i++) {}
+}
+
+Future<void> pumpFrame(WidgetTester tester, {Duration? duration}) async {
+  await tester.pump(duration);
+  drainExceptions(tester);
+}
+
+void desktopSurface(WidgetTester tester) {
+  tester.view.physicalSize = const Size(1920.0, 1080.0);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+}
+
+void phoneSurface(WidgetTester tester, Size size) {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  addTearDown(tester.view.resetViewInsets);
+}
+
+Future<void> pumpApp(WidgetTester tester) async {
+  // main() installs these shortcuts; include them so bare EditableText fields
+  // behave exactly as they do in the running app.
+  await tester.pumpWidget(
+    const DefaultTextEditingShortcuts(child: CompassApp()),
+  );
+  await pumpFrame(tester);
+}
+
+/// A bounded frame for isolated widgets, with the touch density profile and an
+/// Overlay for the hand-rolled text-selection menu / modal positioning.
+Widget isolatedFrame(
+  Widget child, {
+  required Size size,
+  bool scrollable = true,
+  bool positioned = false,
+}) {
+  return Directionality(
+    textDirection: TextDirection.ltr,
+    child: Overlay(
+      initialEntries: [
+        OverlayEntry(
+          builder: (context) => CompassDensity.forWidth(
+            width: size.width,
+            touchDevice: true,
+            child: MediaQuery(
+              data: MediaQueryData(size: size),
+              child: CompassTheme(
+                variant: CompassThemeVariant.defaultVariant,
+                child: Stack(
+                  children: <Widget>[
+                    if (scrollable)
+                      SizedBox.expand(
+                        child: SingleChildScrollView(child: child),
+                      )
+                    else if (positioned)
+                      // ConnectionModal owns a Positioned.fill overlay, so it
+                      // must be a direct Stack child.
+                      child
+                    else
+                      SizedBox.expand(child: child),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+Widget queryBarFrame({
+  required SqlQueryOptions options,
+  required ValueChanged<SqlQueryOptions> onChangeOptions,
+  required VoidCallback onExecute,
+  bool isOptionsExpanded = false,
+}) {
+  return Directionality(
+    textDirection: TextDirection.ltr,
+    child: Overlay(
+      initialEntries: [
+        OverlayEntry(
+          builder: (context) => CompassDensity.forWidth(
+            width: 1200.0,
+            child: MediaQuery(
+              data: const MediaQueryData(size: Size(1200.0, 700.0)),
+              child: CompassTheme(
+                variant: CompassThemeVariant.defaultVariant,
+                child: CompassQueryBar(
+                  options: options,
+                  onChangeOptions: onChangeOptions,
+                  onExecute: onExecute,
+                  onReset: () {},
+                  isOptionsExpanded: isOptionsExpanded,
+                  onToggleOptions: (_) {},
+                  onOpenOverflow: () {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+/// Stand-in for a live server: `executeSql` pages a synthetic 450-row result
+/// exactly like the PostgreSQL/MySQL services do.
+class _PagingEngine extends SampleSqlEngine {
+  _PagingEngine({this.withLookAhead = true}) {
+    seedSampleData();
+  }
+
+  /// When false the engine returns exactly the cap and never the extra
+  /// look-ahead row, like a driver that does not honour `LIMIT cap + 1`.
+  final bool withLookAhead;
+  final List<int> offsets = <int>[];
+
+  @override
+  Future<SqlQueryResult> executeSql(
+    String sql, {
+    String? db,
+    String? schema,
+    int? maxRows,
+    int? offset,
+  }) async {
+    final start = offset ?? 0;
+    offsets.add(start);
+    final cap = maxRows ?? 450;
+    final all = <SqlRow>[
+      for (var i = 0; i < 450; i++)
+        SqlRow('r$i', <String, dynamic>{'id': 'r$i'}),
+    ];
+    return pagedQueryResult(
+      fetched: all.skip(start).take(withLookAhead ? cap + 1 : cap).toList(),
+      columns: const <SqlColumn>[SqlColumn(name: 'id', type: 'TEXT')],
+      capped: maxRows != null,
+      rowCap: cap,
+      offset: start,
+    );
+  }
+}
+
+/// Live-style engine whose uncapped (`maxRows == null`) execution blocks until
+/// [releaseExport], so a test can observe the export progress bar.
+class _SlowExportEngine extends SampleSqlEngine {
+  _SlowExportEngine() {
+    seedSampleData();
+  }
+
+  Completer<void>? _gate;
+
+  void releaseExport() => _gate?.complete();
+
+  @override
+  Future<SqlQueryResult> executeSql(
+    String sql, {
+    String? db,
+    String? schema,
+    int? maxRows,
+    int? offset,
+  }) async {
+    if (maxRows == null) {
+      _gate ??= Completer<void>();
+      await _gate!.future;
+    }
+    return super.executeSql(
+      sql,
+      db: db,
+      schema: schema,
+      maxRows: maxRows,
+      offset: offset,
+    );
+  }
+}
+
+/// Import engine that pauses mid-batch so the dialog's progress bar can be
+/// observed while the write is still in flight.
+class _GatedImportEngine extends SampleSqlEngine {
+  _GatedImportEngine() {
+    seedSampleData();
+  }
+
+  final Completer<void> _gate = Completer<void>();
+
+  void releaseImport() => _gate.complete();
+
+  @override
+  Future<SqlImportResult> importRows(
+    String db,
+    String schema,
+    String table,
+    List<Map<String, dynamic>> rows, {
+    SqlImportMode mode = SqlImportMode.append,
+    SqlImportConflict conflict = SqlImportConflict.keepLast,
+    SqlImportProgressCallback? onProgress,
+  }) async {
+    onProgress?.call(1, rows.length);
+    await _gate.future;
+    onProgress?.call(rows.length, rows.length);
+    return SqlImportResult(written: rows.length);
+  }
+}
+
+void main() {
+  setUp(() async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      AppPreferences.eulaAcceptedKey: true,
+    });
+    FlutterSecureStorage.setMockInitialValues(<String, String>{});
+    await databaseEngine.reload();
+  });
+
+  tearDown(() async {
+    await databaseEngine.reload();
+  });
+
+  test('AboutModal.appVersion mirrors pubspec.yaml', () {
+    final pubspec = File('pubspec.yaml').readAsStringSync();
+    final match = RegExp(
+      r'^version:\s*(\S+)\s*$',
+      multiLine: true,
+    ).firstMatch(pubspec);
+    expect(match, isNotNull, reason: 'pubspec.yaml must declare a version');
+
+    final declared = match!.group(1)!;
+    final parts = declared.split('+');
+    expect(AppInfo.version, parts.first);
+    expect(AppInfo.buildNumber, parts.length > 1 ? parts[1] : '');
+    expect(AboutModal.appVersion, declared);
+  });
+
+  testWidgets(
+    'returning user boots with the SQL connection popup over sample data',
+    (tester) async {
+      desktopSurface(tester);
+      await pumpApp(tester);
+
+      expect(find.byType(CompassApp), findsOneWidget);
+      expect(find.byType(ConnectionModal), findsOneWidget);
+      expect(find.text('Connect to SQL Server'), findsOneWidget);
+      expect(
+        find.textContaining('PostgreSQL and MySQL / MariaDB'),
+        findsWidgets,
+      );
+      expect(find.textContaining('MongoDB'), findsNothing);
+
+      await closeConnectionPopup(tester);
+      expect(find.byType(CompassSidebar), findsOneWidget);
+      expect(find.byType(CompassQueryBar), findsOneWidget);
+      expect(find.text('library'), findsWidgets);
+      expect(find.text('books'), findsWidgets);
+    },
+  );
+
+  testWidgets('connection dialog offers SQL dialects and saved SQL profiles', (
+    tester,
+  ) async {
+    desktopSurface(tester);
+    await pumpApp(tester);
+
+    expect(find.text('SAVED CONNECTIONS (2)'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (widget) => widget is Text && widget.data == 'Local PostgreSQL',
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.byWidgetPredicate(
+        (widget) => widget is Text && widget.data == 'Local MySQL',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('PostgreSQL'), findsOneWidget);
+    expect(find.text('MySQL / MariaDB'), findsOneWidget);
+
+    await tester.tap(find.text('MySQL / MariaDB'));
+    await pumpFrame(tester);
+
+    final uris = tester
+        .widgetList<EditableText>(find.byType(EditableText))
+        .map((field) => field.controller.text)
+        .toList();
+    expect(uris.any((uri) => uri.startsWith('mysql://')), isTrue);
+    expect(uris.any((uri) => uri.contains('3306')), isTrue);
+  });
+
+  testWidgets('boot state exposes seed tables and the first open tab', (
+    tester,
+  ) async {
+    desktopSurface(tester);
+    await pumpApp(tester);
+    await closeConnectionPopup(tester);
+
+    final tabBar = tester.widget<CollectionTabBar>(
+      find.byType(CollectionTabBar),
+    );
+    expect(tabBar.tabs, hasLength(1));
+    expect(tabBar.activeIndex, 0);
+    expect(tabBar.tabs.single.tableName, 'books');
+
+    final queryBar = tester.widget<CompassQueryBar>(
+      find.byType(CompassQueryBar),
+    );
+    expect(queryBar.options.where, isEmpty);
+    expect(queryBar.options.columns, '*');
+    expect(queryBar.options.limit, 20);
+
+    expect(find.text('social_networks'), findsWidgets);
+    expect(find.text('users'), findsWidgets);
+  });
+
+  testWidgets('sidebar opens a second table tab', (tester) async {
+    desktopSurface(tester);
+    await pumpApp(tester);
+    await closeConnectionPopup(tester);
+
+    await tester.tap(find.text('users').first);
+    await pumpFrame(tester);
+
+    final tabBar = tester.widget<CollectionTabBar>(
+      find.byType(CollectionTabBar),
+    );
+    expect(tabBar.tabs, hasLength(2));
+    expect(tabBar.activeIndex, 1);
+    expect(tabBar.tabs.last.dbName, 'social_networks');
+    expect(tabBar.tabs.last.tableName, 'users');
+  });
+
+  testWidgets('sidebar search hides non-matching tables and functions', (
+    tester,
+  ) async {
+    desktopSurface(tester);
+    await pumpApp(tester);
+    await closeConnectionPopup(tester);
+
+    final search = find.descendant(
+      of: find.byType(CompassSidebar),
+      matching: find.byType(EditableText),
+    );
+    // `find.text` also matches the search field's own content, so only count
+    // real Text labels.
+    Finder label(String text) => find.descendant(
+          of: find.byType(CompassSidebar),
+          matching: find.byWidgetPredicate(
+            (widget) => widget is Text && widget.data == text,
+          ),
+        );
+
+    await tester.enterText(search, 'users');
+    await pumpFrame(tester);
+
+    // Only `users` survives; its database/schema remain as ancestors.
+    expect(label('users'), findsOneWidget);
+    expect(label('posts'), findsNothing);
+    expect(label('comments'), findsNothing);
+    expect(label('books'), findsNothing);
+    expect(label('publishers'), findsNothing);
+    expect(label('library'), findsNothing);
+    expect(label('social_networks'), findsOneWidget);
+    expect(label('public'), findsOneWidget);
+
+    // A function-only match keeps the function and hides the tables.
+    await tester.enterText(search, 'search_books');
+    await pumpFrame(tester);
+    expect(label('search_books(needle text)'), findsOneWidget);
+    expect(label('books'), findsNothing);
+    expect(label('library'), findsOneWidget);
+    expect(label('genres'), findsNothing);
+
+    // Clearing the query restores the whole tree.
+    await tester.enterText(search, '');
+    await pumpFrame(tester);
+    expect(label('books'), findsOneWidget);
+    expect(label('users'), findsOneWidget);
+    expect(label('posts'), findsOneWidget);
+  });
+
+  testWidgets('table without a primary key shows Missing Primary Key', (
+    tester,
+  ) async {
+    await databaseEngine.createTable('library', 'public', 'no_pk');
+    final table = databaseEngine.getTable('library', 'public', 'no_pk')!;
+    table.primaryKey = '';
+    expect(table.canEdit, isFalse);
+    await databaseEngine.createView(
+      'library',
+      'public',
+      'read_only_view',
+      'SELECT title FROM books',
+    );
+
+    desktopSurface(tester);
+    await pumpApp(tester);
+    await closeConnectionPopup(tester);
+
+    await tester.tap(find.text('no_pk').first);
+    await pumpFrame(tester);
+    expect(find.text('Missing Primary Key'), findsOneWidget);
+    expect(find.text('Read-Only Table'), findsNothing);
+    expect(find.text('Insert Row'), findsNothing);
+
+    await tester.tap(find.text('read_only_view').first);
+    await pumpFrame(tester);
+    expect(find.text('Read-Only View'), findsOneWidget);
+    expect(find.text('Missing Primary Key'), findsNothing);
+  });
+
+  testWidgets(
+    'section tabs switch between rows, query, structure and indexes',
+    (tester) async {
+      desktopSurface(tester);
+      await pumpApp(tester);
+      await closeConnectionPopup(tester);
+
+      expect(find.byType(DocumentTreeView), findsOneWidget);
+      expect(
+        tester
+            .getTopLeft(find.byKey(const ValueKey<String>('view-mode-table')))
+            .dx,
+        lessThan(
+          tester
+              .getTopLeft(find.byKey(const ValueKey<String>('view-mode-json')))
+              .dx,
+        ),
+      );
+      expect(
+        tester
+            .getTopLeft(find.byKey(const ValueKey<String>('view-mode-json')))
+            .dx,
+        lessThan(
+          tester
+              .getTopLeft(find.byKey(const ValueKey<String>('view-mode-tree')))
+              .dx,
+        ),
+      );
+
+      await tester.tap(find.text('Query'));
+      await pumpFrame(tester);
+      expect(find.byType(SqlQueryView), findsOneWidget);
+      expect(find.text('Export Result'), findsOneWidget);
+      expect(find.text('Save as View'), findsNothing);
+
+      await tester.tap(find.text('Structure'));
+      await pumpFrame(tester);
+      expect(find.byType(StructureView), findsOneWidget);
+
+      await tester.tap(find.text('Indexes'));
+      await pumpFrame(tester);
+      expect(find.byType(IndexesView), findsOneWidget);
+
+      await tester.tap(find.text('Rows'));
+      await pumpFrame(tester);
+      expect(find.byType(DocumentTreeView), findsOneWidget);
+    },
+  );
+
+  testWidgets('query tab exports the last result set', (tester) async {
+    desktopSurface(tester);
+    await pumpApp(tester);
+    await closeConnectionPopup(tester);
+    await tester.tap(find.text('Query'));
+    await pumpFrame(tester);
+
+    final exportButton = find.widgetWithText(
+      CompassSecondaryButton,
+      'Export Result',
+    );
+    expect(tester.widget<CompassSecondaryButton>(exportButton).onTap, isNull);
+
+    await tester.tap(find.text('Run'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<CompassSecondaryButton>(exportButton).onTap,
+      isNotNull,
+    );
+
+    await tester.tap(exportButton);
+    await pumpFrame(tester);
+
+    // A scope confirmation comes first: page vs everything.
+    expect(find.text('Current page'), findsOneWidget);
+    expect(find.text('Everything'), findsOneWidget);
+    expect(find.text('Export Table "books"'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('export-scope-page')));
+    await pumpFrame(tester);
+    expect(find.text('Export Result'), findsWidgets);
+    expect(find.text('Export Table "books"'), findsNothing);
+    expect(
+      find.text('Will export the 2 currently matched rows.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('export everything re-runs the query without the page cap', (
+    tester,
+  ) async {
+    desktopSurface(tester);
+    await databaseEngine.createTable('library', 'public', 'export_all');
+    final table = databaseEngine.getTable('library', 'public', 'export_all')!;
+    for (var i = 0; i < 250; i++) {
+      table.rows.add(SqlRow('r$i', <String, dynamic>{'id': 'r$i'}));
+    }
+
+    await pumpApp(tester);
+    await closeConnectionPopup(tester);
+    await tester.tap(find.text('Query'));
+    await pumpFrame(tester);
+
+    final editor = find.descendant(
+      of: find.byType(SqlQueryView),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(editor, 'SELECT * FROM export_all');
+    await pumpFrame(tester);
+    await tester.tap(find.text('Run'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Rows 1–200 of 250'), findsOneWidget);
+
+    await tester.tap(
+      find.widgetWithText(CompassSecondaryButton, 'Export Result'),
+    );
+    await pumpFrame(tester);
+
+    await tester.tap(find.byKey(const Key('export-scope-all')));
+    await tester.pumpAndSettle();
+
+    // The export now holds every row, not just the 200-row page.
+    expect(
+      find.text('Will export the 250 currently matched rows.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('export everything shows progress while the query runs', (
+    tester,
+  ) async {
+    desktopSurface(tester);
+    final engine = _SlowExportEngine();
+    engine.createTable('library', 'public', 'slow_export');
+    final table = engine.getTable('library', 'public', 'slow_export')!;
+    for (var i = 0; i < 250; i++) {
+      table.rows.add(SqlRow('r$i', <String, dynamic>{'id': 'r$i'}));
+    }
+    final previous = databaseEngine;
+    databaseEngine = engine;
+    addTearDown(() => databaseEngine = previous);
+
+    await pumpApp(tester);
+    await closeConnectionPopup(tester);
+    await tester.tap(find.text('Query'));
+    await pumpFrame(tester);
+
+    final editor = find.descendant(
+      of: find.byType(SqlQueryView),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(editor, 'SELECT * FROM slow_export');
+    await pumpFrame(tester);
+    await tester.tap(find.text('Run'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.widgetWithText(CompassSecondaryButton, 'Export Result'),
+    );
+    await pumpFrame(tester);
+    await tester.tap(find.byKey(const Key('export-scope-all')));
+    await tester.pump();
+
+    // The uncapped run is still in flight: the modal keeps a progress bar up.
+    expect(find.byType(CompassProgressBar), findsOneWidget);
+    expect(
+      find.textContaining('without the page cap'),
+      findsWidgets,
+    );
+
+    engine.releaseExport();
+    await tester.pumpAndSettle();
+    expect(find.byType(CompassProgressBar), findsNothing);
+    expect(
+      find.text('Will export the 250 currently matched rows.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('Auto Format lays the SQL out over several lines',
+      (tester) async {
+    desktopSurface(tester);
+    await pumpApp(tester);
+    await closeConnectionPopup(tester);
+    await tester.tap(find.text('Query'));
+    await pumpFrame(tester);
+
+    final editor = find.descendant(
+      of: find.byType(SqlQueryView),
+      matching: find.byType(EditableText),
+    );
+    expect(
+      tester.widget<EditableText>(editor).controller.text,
+      'SELECT * FROM "public"."books"',
+    );
+
+    await tester.enterText(
+      editor,
+      'select id, title, author from books where rating > 4 and copies > 0',
+    );
+    await pumpFrame(tester);
+
+    await tester.tap(
+      find.widgetWithText(CompassSecondaryButton, 'Auto Format'),
+    );
+    await pumpFrame(tester);
+
+    expect(
+      tester.widget<EditableText>(editor).controller.text,
+      'select\n'
+      '  id,\n'
+      '  title,\n'
+      '  author\n'
+      'from books\n'
+      'where rating > 4\n'
+      '  and copies > 0',
+    );
+  });
+
+  testWidgets('query tab pages through rows without loading the whole result', (
+    tester,
+  ) async {
+    desktopSurface(tester);
+    await databaseEngine.createTable('library', 'public', 'large');
+    final table = databaseEngine.getTable('library', 'public', 'large')!;
+    for (var i = 0; i < 250; i++) {
+      table.rows.add(SqlRow('r$i', <String, dynamic>{'id': 'r$i'}));
+    }
+
+    await pumpApp(tester);
+    await closeConnectionPopup(tester);
+    await tester.tap(find.text('Query'));
+    await pumpFrame(tester);
+
+    final editor = find.descendant(
+      of: find.byType(SqlQueryView),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(editor, 'SELECT * FROM large');
+    await pumpFrame(tester);
+    await tester.tap(find.text('Run'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Rows 1–200 of 250 · page 1'), findsOneWidget);
+    final nextPage = find.byWidgetPredicate(
+      (widget) =>
+          widget is CompassIconButton &&
+          widget.semanticLabel == 'Next result page',
+    );
+    expect(tester.widget<CompassIconButton>(nextPage).onTap, isNotNull);
+
+    await tester.tap(nextPage);
+    await tester.pumpAndSettle();
+    expect(find.text('Rows 201–250 of 250 · page 2'), findsOneWidget);
+    expect(tester.widget<CompassIconButton>(nextPage).onTap, isNull);
+  });
+
+  testWidgets(
+    'query tab navigates pages reported by a paging (live-style) engine',
+    (tester) async {
+      final live = _PagingEngine();
+      final previous = databaseEngine;
+      databaseEngine = live;
+      addTearDown(() => databaseEngine = previous);
+
+      desktopSurface(tester);
+      await pumpApp(tester);
+      await closeConnectionPopup(tester);
+      await tester.tap(find.text('Query'));
+      await pumpFrame(tester);
+
+      final editor = find.descendant(
+        of: find.byType(SqlQueryView),
+        matching: find.byType(EditableText),
+      );
+      await tester.enterText(editor, 'SELECT * FROM paginated_view');
+      await pumpFrame(tester);
+      await tester.tap(find.text('Run'));
+      await tester.pumpAndSettle();
+
+      expect(live.offsets, <int>[0]);
+      expect(find.text('Rows 1–200 of 201+ · page 1'), findsOneWidget);
+
+      final nextPage = find.byWidgetPredicate(
+        (widget) =>
+            widget is CompassIconButton &&
+            widget.semanticLabel == 'Next result page',
+      );
+      expect(tester.widget<CompassIconButton>(nextPage).onTap, isNotNull);
+      await tester.tap(nextPage);
+      await tester.pumpAndSettle();
+
+      expect(live.offsets, <int>[0, 200]);
+      expect(find.text('Rows 201–400 of 401+ · page 2'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'query tab still pages when the engine omits the look-ahead row',
+    (tester) async {
+      final live = _PagingEngine(withLookAhead: false);
+      final previous = databaseEngine;
+      databaseEngine = live;
+      addTearDown(() => databaseEngine = previous);
+
+      desktopSurface(tester);
+      await pumpApp(tester);
+      await closeConnectionPopup(tester);
+      await tester.tap(find.text('Query'));
+      await pumpFrame(tester);
+
+      final editor = find.descendant(
+        of: find.byType(SqlQueryView),
+        matching: find.byType(EditableText),
+      );
+      await tester.enterText(editor, 'SELECT * FROM paginated_view');
+      await pumpFrame(tester);
+      await tester.tap(find.text('Run'));
+      await tester.pumpAndSettle();
+
+      // A full page of an inexact result must still be navigable.
+      expect(find.text('Rows 1–200 of 200+ · page 1'), findsOneWidget);
+      final nextPage = find.byWidgetPredicate(
+        (widget) =>
+            widget is CompassIconButton &&
+            widget.semanticLabel == 'Next result page',
+      );
+      expect(tester.widget<CompassIconButton>(nextPage).onTap, isNotNull);
+
+      await tester.tap(nextPage);
+      await tester.pumpAndSettle();
+      expect(live.offsets, <int>[0, 200]);
+      expect(find.text('Rows 201–400 of 400+ · page 2'), findsOneWidget);
+
+      await tester.tap(nextPage);
+      await tester.pumpAndSettle();
+      expect(find.text('Rows 401–450 of 450+ · page 3'), findsOneWidget);
+      expect(tester.widget<CompassIconButton>(nextPage).onTap, isNull);
+
+      final prevPage = find.byWidgetPredicate(
+        (widget) =>
+            widget is CompassIconButton &&
+            widget.semanticLabel == 'Previous result page',
+      );
+      await tester.tap(prevPage);
+      await tester.pumpAndSettle();
+      expect(find.text('Rows 201–400 of 400+ · page 2'), findsOneWidget);
+    },
+  );
+
+  testWidgets('query tab pages a SELECT that starts with a comment', (
+    tester,
+  ) async {
+    desktopSurface(tester);
+    await databaseEngine.createTable('library', 'public', 'commented_rows');
+    final table =
+        databaseEngine.getTable('library', 'public', 'commented_rows')!;
+    for (var i = 0; i < 250; i++) {
+      table.rows.add(SqlRow('r$i', <String, dynamic>{'id': 'r$i'}));
+    }
+
+    await pumpApp(tester);
+    await closeConnectionPopup(tester);
+    await tester.tap(find.text('Query'));
+    await pumpFrame(tester);
+
+    final editor = find.descendant(
+      of: find.byType(SqlQueryView),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(
+      editor,
+      '-- paging check\nSELECT * FROM commented_rows',
+    );
+    await pumpFrame(tester);
+    await tester.tap(find.text('Run'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Rows 1–200 of 250 · page 1'), findsOneWidget);
+    final nextPage = find.byWidgetPredicate(
+      (widget) =>
+          widget is CompassIconButton &&
+          widget.semanticLabel == 'Next result page',
+    );
+    await tester.tap(nextPage);
+    await tester.pumpAndSettle();
+    expect(find.text('Rows 201–250 of 250 · page 2'), findsOneWidget);
+  });
+
+  testWidgets('rows view pages through a table', (tester) async {
+    desktopSurface(tester);
+    await databaseEngine.createTable('library', 'public', 'paged_rows');
+    final table = databaseEngine.getTable('library', 'public', 'paged_rows')!;
+    for (var i = 0; i < 45; i++) {
+      table.rows.add(SqlRow('r$i', <String, dynamic>{'id': 'r$i'}));
+    }
+
+    await pumpApp(tester);
+    await closeConnectionPopup(tester);
+    await tester.tap(find.text('paged_rows').first);
+    await pumpFrame(tester);
+
+    Finder pageButton(String label) => find.byWidgetPredicate(
+          (widget) =>
+              widget is CompassIconButton && widget.semanticLabel == label,
+        );
+    CompassIconButton nextButton() =>
+        tester.widget<CompassIconButton>(pageButton('Next page'));
+    CompassIconButton prevButton() =>
+        tester.widget<CompassIconButton>(pageButton('Previous page'));
+
+    expect(find.text('1 – 20 of 45'), findsOneWidget);
+    expect(prevButton().onTap, isNull);
+
+    await tester.tap(pageButton('Next page'));
+    await pumpFrame(tester);
+    expect(find.text('21 – 40 of 45'), findsOneWidget);
+
+    await tester.tap(pageButton('Next page'));
+    await pumpFrame(tester);
+    expect(find.text('41 – 45 of 45'), findsOneWidget);
+    expect(nextButton().onTap, isNull);
+
+    await tester.tap(pageButton('Previous page'));
+    await pumpFrame(tester);
+    expect(find.text('21 – 40 of 45'), findsOneWidget);
+    expect(nextButton().onTap, isNotNull);
+  });
+
+  testWidgets('structure changes show the ALTER SQL before executing', (
+    tester,
+  ) async {
+    desktopSurface(tester);
+    await pumpApp(tester);
+    await closeConnectionPopup(tester);
+    await tester.tap(find.text('Structure'));
+    await pumpFrame(tester);
+
+    await tester.tap(find.text('Add Column').first);
+    await pumpFrame(tester);
+    expect(
+      find.descendant(
+        of: find.byType(ColumnModal),
+        matching: find.text('Column Name'),
+      ),
+      findsOneWidget,
+    );
+
+    final inputs = find.descendant(
+      of: find.byType(ColumnModal),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(inputs.at(0), 'shelf');
+    await tester.tap(find.byKey(const Key('column-type-dropdown')));
+    await pumpFrame(tester);
+    await tester.tap(find.text('VARCHAR(255)'));
+    await pumpFrame(tester);
+    await tester.enterText(inputs.at(1), "'main'");
+    await tester.tap(find.text('Review SQL'));
+    await pumpFrame(tester);
+
+    expect(find.byType(ColumnSqlConfirmationModal), findsOneWidget);
+    expect(
+      find.text(
+        'ALTER TABLE "public"."books" ADD COLUMN "shelf" VARCHAR(255) DEFAULT \'main\';',
+      ),
+      findsOneWidget,
+    );
+    expect(
+      databaseEngine.getTable('library', 'public', 'books')!.column('shelf'),
+      isNull,
+    );
+
+    await tester.tap(find.text('Execute SQL'));
+    await pumpFrame(tester);
+    expect(
+      databaseEngine.getTable('library', 'public', 'books')!.column('shelf'),
+      isNotNull,
+    );
+  });
+
+  testWidgets('query bar commits SQL fragments only when the query is run', (
+    tester,
+  ) async {
+    SqlQueryOptions? committed;
+    var executions = 0;
+    await tester.pumpWidget(
+      queryBarFrame(
+        options: const SqlQueryOptions(),
+        onChangeOptions: (options) => committed = options,
+        onExecute: () => executions++,
+      ),
+    );
+    await pumpFrame(tester);
+
+    final whereField = find.byType(EditableText);
+    expect(
+      tester.widget<EditableText>(whereField).controller,
+      isA<SqlSyntaxTextController>(),
+    );
+    await tester.enterText(whereField, "author = 'Elena'");
+    await pumpFrame(tester);
+    expect(committed, isNull);
+    expect(executions, 0);
+
+    await tester.tap(find.text('Find'));
+    await pumpFrame(tester);
+
+    expect(committed, isNotNull);
+    expect(committed!.where, "author = 'Elena'");
+    expect(committed!.limit, 20);
+    expect(executions, 1);
+  });
+
+  testWidgets('query options panel omits the COLUMNS field', (tester) async {
+    await tester.pumpWidget(
+      queryBarFrame(
+        options: const SqlQueryOptions(),
+        onChangeOptions: (_) {},
+        onExecute: () {},
+        isOptionsExpanded: true,
+      ),
+    );
+    await pumpFrame(tester);
+
+    expect(find.text('COLUMNS'), findsNothing);
+    expect(find.text('ORDER BY'), findsOneWidget);
+    expect(find.text('OFFSET'), findsOneWidget);
+    expect(find.text('LIMIT'), findsOneWidget);
+  });
+
+  testWidgets('header theme menu switches the active palette', (tester) async {
+    desktopSurface(tester);
+    await pumpApp(tester);
+    await closeConnectionPopup(tester);
+
+    expect(
+      tester.widgetList<CompassTheme>(find.byType(CompassTheme)).first.variant,
+      CompassThemeVariant.defaultVariant,
+    );
+
+    await tester.tap(find.bySemanticsLabel('More menu'));
+    await pumpFrame(tester);
+    expect(find.text('DARK THEMES'), findsOneWidget);
+    expect(find.text('LIGHT THEMES'), findsOneWidget);
+
+    await tester.tap(find.text('Dracula'));
+    await pumpFrame(tester);
+    expect(
+      tester.widgetList<CompassTheme>(find.byType(CompassTheme)).first.variant,
+      CompassThemeVariant.dracula,
+    );
+  });
+
+  testWidgets('phone action sheet opens a SQL tab', (tester) async {
+    phoneSurface(tester, const Size(390.0, 800.0));
+
+    await pumpApp(tester);
+    await closeConnectionPopup(tester);
+
+    final tabsBefore = tester
+        .widget<CollectionTabBar>(
+          find.byType(CollectionTabBar),
+        )
+        .tabs
+        .length;
+
+    await tester.tap(find.bySemanticsLabel('More actions'));
+    await pumpFrame(tester);
+    expect(find.byType(CompassActionSheet).first, findsOneWidget);
+    expect(find.text('Open SQL tab'), findsOneWidget);
+
+    await tester.tap(find.text('Open SQL tab'));
+    await pumpFrame(tester);
+
+    expect(find.byType(SqlQueryView), findsOneWidget);
+    final tabBar = tester.widget<CollectionTabBar>(
+      find.byType(CollectionTabBar),
+    );
+    expect(tabBar.tabs, hasLength(tabsBefore + 1));
+    expect(tabBar.tabs.last.activeSection, 'sql');
+  });
+
+  testWidgets('header SQL button opens a Query tab with results', (
+    tester,
+  ) async {
+    desktopSurface(tester);
+    await pumpApp(tester);
+    await closeConnectionPopup(tester);
+
+    await tester.tap(find.text('SQL'));
+    await pumpFrame(tester);
+
+    expect(find.byType(SqlQueryView), findsOneWidget);
+    expect(find.textContaining('SQL Query —'), findsOneWidget);
+    expect(find.text('Run'), findsOneWidget);
+    expect(find.text('Results'), findsOneWidget);
+
+    await tester.tap(find.text('Run'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Rows 1–2 of 2'), findsOneWidget);
+  });
+
+  testWidgets('SQL tab opens with no table and switches database', (
+    tester,
+  ) async {
+    desktopSurface(tester);
+    await pumpApp(tester);
+    await closeConnectionPopup(tester);
+
+    // Close every tab: the SQL button must still open a usable SQL tab.
+    while (find.bySemanticsLabel('Close tab').evaluate().isNotEmpty) {
+      await tester.tap(find.bySemanticsLabel('Close tab').first);
+      await pumpFrame(tester);
+    }
+    expect(find.byType(CollectionTabBar), findsNothing);
+
+    await tester.tap(find.text('SQL'));
+    await pumpFrame(tester);
+
+    expect(find.byType(SqlQueryView), findsOneWidget);
+    // The tab opens against the first database even though no table was open.
+    expect(find.textContaining('SQL Query — library.'), findsOneWidget);
+
+    // Defaults to the first sidebar database.
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('sql-database-dropdown')),
+        matching: find.text('library'),
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const Key('sql-database-dropdown')));
+    await pumpFrame(tester);
+    expect(
+        find.byKey(const Key('sql-database-option-library')), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const Key('sql-database-option-social_networks')),
+    );
+    await pumpFrame(tester);
+
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('sql-database-dropdown')),
+        matching: find.text('social_networks'),
+      ),
+      findsOneWidget,
+    );
+
+    // The query now runs against the chosen database.
+    final editor = find.descendant(
+      of: find.byType(SqlQueryView),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(editor, 'SHOW TABLES');
+    await pumpFrame(tester);
+    await tester.tap(find.text('Run'));
+    await tester.pumpAndSettle();
+    expect(find.text('Results'), findsOneWidget);
+    expect(find.text('users'), findsWidgets);
+  });
+
+  testWidgets('SQL tab renders when the database has no tables',
+      (tester) async {
+    final engine = SampleSqlEngine.seeded();
+    final previous = databaseEngine;
+    databaseEngine = engine;
+    addTearDown(() => databaseEngine = previous);
+
+    desktopSurface(tester);
+    await pumpApp(tester);
+    await closeConnectionPopup(tester);
+
+    // Close every tab, then leave the first database with no tables at all.
+    while (find.bySemanticsLabel('Close tab').evaluate().isNotEmpty) {
+      await tester.tap(find.bySemanticsLabel('Close tab').first);
+      await pumpFrame(tester);
+    }
+    for (final schema in engine.getDatabase('library')!.schemaList) {
+      schema.tables.clear();
+    }
+
+    await tester.tap(find.text('SQL'));
+    await pumpFrame(tester);
+
+    // A SQL tab needs only a database: no table placeholder.
+    expect(find.text('Select a table to view data'), findsNothing);
+    expect(find.byType(SqlQueryView), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('sql-database-dropdown')),
+        matching: find.text('library'),
+      ),
+      findsOneWidget,
+    );
+
+    // The editor is usable without a table.
+    final editor = find.descendant(
+      of: find.byType(SqlQueryView),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(editor, 'SHOW TABLES');
+    await pumpFrame(tester);
+    await tester.tap(find.text('Run'));
+    await tester.pumpAndSettle();
+    expect(find.text('Results'), findsOneWidget);
+  });
+
+  testWidgets('SQL tab has no section tabs and keeps its query and result', (
+    tester,
+  ) async {
+    desktopSurface(tester);
+    await pumpApp(tester);
+    await closeConnectionPopup(tester);
+
+    await tester.tap(find.text('SQL'));
+    await pumpFrame(tester);
+    expect(find.byType(SqlQueryView), findsOneWidget);
+
+    // A SQL tab is only the editor + results: no per-table section tabs and no
+    // rows query bar.
+    for (final label in <String>[
+      'Rows',
+      'Structure',
+      'Indexes',
+      'Partitions',
+      'Show DDL',
+    ]) {
+      expect(find.text(label), findsNothing, reason: '$label must be hidden');
+    }
+    expect(find.byType(CompassQueryBar), findsNothing);
+    expect(find.text('Find'), findsNothing);
+
+    final editor = find.descendant(
+      of: find.byType(SqlQueryView),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(editor, 'SELECT title FROM books');
+    await pumpFrame(tester);
+    await tester.tap(find.text('Run'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Rows 1–2 of 2'), findsOneWidget);
+    expect(find.byKey(const Key('sql-database-dropdown')), findsOneWidget);
+
+    // Switch to the table tab, then back: the buffer and result survive.
+    await tester.tap(
+      find.descendant(
+        of: find.byType(CollectionTabBar),
+        matching: find.text('books'),
+      ),
+    );
+    await pumpFrame(tester);
+    expect(find.byType(SqlQueryView), findsNothing);
+    expect(find.text('Structure'), findsOneWidget);
+
+    // The table tab's Query section has no database picker.
+    await tester.tap(find.text('Query'));
+    await pumpFrame(tester);
+    expect(find.byType(SqlQueryView), findsOneWidget);
+    expect(find.byKey(const Key('sql-database-dropdown')), findsNothing);
+    expect(find.textContaining('SQL Query — library.public.books'),
+        findsOneWidget);
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(CollectionTabBar),
+        matching: find.text('SQL'),
+      ),
+    );
+    await pumpFrame(tester);
+
+    expect(find.byType(SqlQueryView), findsOneWidget);
+    final restored = find.descendant(
+      of: find.byType(SqlQueryView),
+      matching: find.byType(EditableText),
+    );
+    expect(
+      tester.widget<EditableText>(restored).controller.text,
+      'SELECT title FROM books',
+    );
+    expect(find.textContaining('Rows 1–2 of 2'), findsOneWidget);
+    expect(find.text('Structure'), findsNothing);
+  });
+
+  testWidgets(
+    'phone-width table, structure, index and partition views stay within the frame',
+    (tester) async {
+      const size = Size(320.0, 800.0);
+      phoneSurface(tester, size);
+      final books = databaseEngine.getTable('library', 'public', 'books')!;
+      await tester.pumpWidget(
+        isolatedFrame(
+          Column(
+            children: <Widget>[
+              SizedBox(
+                height: 260.0,
+                child: DocumentTableView(
+                  table: books,
+                  rows: books.rows,
+                  onEditRow: (_) {},
+                  onDeleteRow: (_, __) {},
+                ),
+              ),
+              SizedBox(
+                height: 560.0,
+                child: StructureView(
+                  table: books,
+                  onAddColumn: () {},
+                  onEditColumn: (_) {},
+                  onDeleteColumn: (_) {},
+                ),
+              ),
+              SizedBox(
+                height: 320.0,
+                child: IndexesView(
+                  table: books,
+                  onCreateIndex: () {},
+                  onDropIndex: (_) {},
+                ),
+              ),
+              SizedBox(
+                height: 320.0,
+                child: RelationsView(table: books),
+              ),
+              SizedBox(
+                height: 320.0,
+                child: TriggersView(table: books),
+              ),
+              SizedBox(
+                height: 320.0,
+                child: PartitionsView(
+                  table: books,
+                  onCreatePartition: () {},
+                  onRenamePartition: (_) {},
+                  onDropPartition: (_) {},
+                ),
+              ),
+            ],
+          ),
+          size: size,
+        ),
+      );
+      await pumpFrame(tester);
+
+      expect(find.byType(DocumentTableView), findsOneWidget);
+      expect(find.byType(StructureView), findsOneWidget);
+      expect(find.byType(IndexesView), findsOneWidget);
+      expect(find.byType(RelationsView), findsOneWidget);
+      expect(find.byType(TriggersView), findsOneWidget);
+      expect(find.byType(PartitionsView), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('rows without a primary key hide the synthetic key',
+      (tester) async {
+    const size = Size(480.0, 900.0);
+    phoneSurface(tester, size);
+    final table = SqlTable(
+      name: 'events',
+      schemaName: 'public',
+      primaryKey: '',
+      columns: const <SqlColumn>[
+        SqlColumn(name: 'message', type: 'TEXT'),
+      ],
+    );
+    final rows = <SqlRow>[
+      SqlRow('', <String, dynamic>{'message': 'hello'}),
+    ];
+
+    await tester.pumpWidget(
+      isolatedFrame(
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            SizedBox(
+              height: 180.0,
+              child: DocumentTableView(
+                table: table,
+                rows: rows,
+                onEditRow: (_) {},
+                onDeleteRow: (_, __) {},
+                readOnly: true,
+              ),
+            ),
+            SizedBox(
+              height: 300.0,
+              child: DocumentJsonView(
+                table: table,
+                rows: rows,
+                onUpdateRow: (_, __) {},
+                readOnly: true,
+              ),
+            ),
+            SizedBox(
+              height: 300.0,
+              child: DocumentTreeView(
+                table: table,
+                rows: rows,
+                onEditRow: (_) {},
+                onCloneRow: (_) {},
+                onDeleteRow: (_, __) {},
+                readOnly: true,
+              ),
+            ),
+          ],
+        ),
+        size: size,
+      ),
+    );
+    await pumpFrame(tester);
+
+    expect(find.byType(DocumentTableView), findsOneWidget);
+    expect(find.byType(DocumentJsonView), findsOneWidget);
+    expect(find.byType(DocumentTreeView), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (widget) => widget is Text && (widget.data ?? '').isEmpty,
+      ),
+      findsNothing,
+      reason: 'the empty primary-key header must not be rendered',
+    );
+    expect(find.text('null'), findsNothing);
+    expect(find.text(': ""'), findsNothing);
+    expect(find.text('hello'), findsWidgets);
+  });
+
+  testWidgets('icon buttons fall back to the theme colour in dark mode', (
+    tester,
+  ) async {
+    const size = Size(200.0, 120.0);
+    phoneSurface(tester, size);
+    await tester.pumpWidget(
+      isolatedFrame(
+        CompassIconButton(
+          svgString: CompassSvgIcons.chevronRight,
+          onTap: () {},
+          semanticLabel: 'Next',
+        ),
+        size: size,
+        scrollable: false,
+      ),
+    );
+    await tester.pump();
+
+    const theme = CompassTheme.palette(CompassThemeVariant.defaultVariant);
+    final glyph = tester.widget<CompassSvg>(
+      find.descendant(
+        of: find.byType(CompassIconButton),
+        matching: find.byType(CompassSvg),
+      ),
+    );
+    expect(
+      glyph.color,
+      theme.textSecondary,
+      reason: 'an uncoloured SVG stays currentColor (black) without a filter',
+    );
+  });
+
+  testWidgets('table view scrolls to the last row inside a short viewport', (
+    tester,
+  ) async {
+    const size = Size(900.0, 300.0);
+    phoneSurface(tester, size);
+    final table = SqlTable(
+      name: 'many_rows',
+      schemaName: 'public',
+      columns: const <SqlColumn>[
+        SqlColumn(name: 'id', type: 'TEXT', isPrimaryKey: true),
+        SqlColumn(name: 'title', type: 'TEXT'),
+      ],
+    );
+    final rows = <SqlRow>[
+      for (var i = 0; i < 20; i++)
+        SqlRow('r$i', <String, dynamic>{'id': 'r$i', 'title': 'row $i'}),
+    ];
+
+    await tester.pumpWidget(
+      isolatedFrame(
+        DocumentTableView(
+          table: table,
+          rows: rows,
+          onEditRow: (_) {},
+          onDeleteRow: (_, __) {},
+        ),
+        size: size,
+        scrollable: false,
+      ),
+    );
+    await tester.pump();
+
+    // A page taller than the viewport must scroll, not overflow.
+    expect(tester.takeException(), isNull);
+
+    final lastRow = find.text('row 19');
+    expect(lastRow, findsOneWidget);
+    expect(
+      tester.getRect(lastRow).bottom,
+      greaterThan(size.height),
+      reason: 'the last row starts below the fold',
+    );
+
+    await tester.drag(find.text('row 0'), const Offset(0, -900));
+    await tester.pumpAndSettle();
+
+    expect(tester.getRect(lastRow).bottom, lessThanOrEqualTo(size.height));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('connection dialog reveals SSH tunnel settings on demand', (
+    tester,
+  ) async {
+    const size = Size(900.0, 900.0);
+    phoneSurface(tester, size);
+    SqlConnectionProfile? attempted;
+
+    await tester.pumpWidget(
+      isolatedFrame(
+        ConnectionModal(
+          isOpen: true,
+          onClose: () {},
+          savedConnections: const <SqlConnectionProfile>[],
+          onConnect: (profile) async {
+            attempted = profile;
+            return null;
+          },
+          onSaveConnection: (_) {},
+          onDeleteConnection: (_) {},
+          onConnectSampleData: () {},
+          onTestConnection: (_) async => null,
+        ),
+        size: size,
+        scrollable: false,
+        positioned: true,
+      ),
+    );
+    await pumpFrame(tester);
+
+    expect(find.text('SSH Tunnel'), findsOneWidget);
+    expect(find.byKey(const Key('ssh-host-input')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('ssh-tunnel-toggle')));
+    await pumpFrame(tester);
+    expect(find.byKey(const Key('ssh-host-input')), findsOneWidget);
+    expect(find.byKey(const Key('ssh-username-input')), findsOneWidget);
+    expect(find.byKey(const Key('ssh-password-input')), findsOneWidget);
+
+    // Key authentication swaps the secret fields for a Browse-only picker.
+    await tester.tap(find.byKey(const ValueKey<String>('ssh-auth-key')));
+    await pumpFrame(tester);
+    expect(find.byKey(const Key('ssh-key-picker')), findsOneWidget);
+    expect(find.byKey(const Key('ssh-key-browse')), findsOneWidget);
+    expect(find.text('No key selected'), findsOneWidget);
+    expect(find.byKey(const Key('ssh-passphrase-input')), findsOneWidget);
+    expect(find.byKey(const Key('ssh-password-input')), findsNothing);
+
+    // An incomplete tunnel blocks the attempt with the reason inline.
+    await tester.tap(
+      find.widgetWithText(CompassPrimaryButton, 'Connect').last,
+    );
+    await pumpFrame(tester);
+    expect(attempted, isNull);
+    expect(find.text('Enter the SSH host.'), findsOneWidget);
+
+    // Password authentication reaches onConnect with the tunnel attached.
+    await tester.tap(find.byKey(const ValueKey<String>('ssh-auth-password')));
+    await pumpFrame(tester);
+    await tester.enterText(
+      find.byKey(const Key('ssh-host-input')),
+      'bastion.example',
+    );
+    await tester.enterText(
+      find.byKey(const Key('ssh-username-input')),
+      'deploy',
+    );
+    await tester.enterText(
+      find.byKey(const Key('ssh-password-input')),
+      'hunter2',
+    );
+    await tester.tap(
+      find.widgetWithText(CompassPrimaryButton, 'Connect').last,
+    );
+    await tester.pumpAndSettle();
+    expect(attempted, isNotNull);
+    expect(attempted!.ssh, isNotNull);
+    expect(attempted!.ssh!.host, 'bastion.example');
+    expect(attempted!.ssh!.usePrivateKey, isFalse);
+    expect(attempted!.ssh!.password, 'hunter2');
+  });
+
+  testWidgets('import dialog offers SQL, append/replace and duplicate choice', (
+    tester,
+  ) async {
+    desktopSurface(tester);
+    await pumpApp(tester);
+    await closeConnectionPopup(tester);
+
+    await tester.tap(find.text('Import'));
+    await pumpFrame(tester);
+
+    // SQL joins JSON/CSV, plus the append/replace and conflict options.
+    final sqlCard = find.descendant(
+      of: find.byType(ImportExportModal),
+      matching: find.text('SQL'),
+    );
+    expect(sqlCard, findsOneWidget);
+    expect(find.byKey(const Key('import-mode-append')), findsOneWidget);
+    expect(find.byKey(const Key('import-mode-replace')), findsOneWidget);
+    expect(find.byKey(const Key('import-conflict-first')), findsOneWidget);
+    expect(find.byKey(const Key('import-conflict-last')), findsOneWidget);
+
+    await tester.tap(sqlCard);
+    await pumpFrame(tester);
+    expect(find.textContaining('INSERT INTO books'), findsOneWidget);
+
+    final editor = find.descendant(
+      of: find.byType(ImportExportModal),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(
+      editor,
+      "INSERT INTO books (id, title) VALUES "
+      "('60c72b2f9b1d8b0015f8a001', 'Replaced title');",
+    );
+    await pumpFrame(tester);
+
+    // Replace clears the two sample rows, then writes the imported one.
+    await tester.tap(find.byKey(const Key('import-mode-replace')));
+    await pumpFrame(tester);
+    expect(find.text('Replace & Import'), findsOneWidget);
+    await tester.tap(find.text('Replace & Import'));
+    await tester.pumpAndSettle();
+    // The dialog closes itself after a one-second success message.
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+
+    final books = databaseEngine.getTable('library', 'public', 'books')!;
+    expect(books.rows, hasLength(1));
+    expect(books.rows.single.id, '60c72b2f9b1d8b0015f8a001');
+    expect(books.rows.single.data['title'], 'Replaced title');
+  });
+
+  testWidgets('import dialog shows row progress while the write is in flight', (
+    tester,
+  ) async {
+    desktopSurface(tester);
+    final engine = _GatedImportEngine();
+    final previous = databaseEngine;
+    databaseEngine = engine;
+    addTearDown(() => databaseEngine = previous);
+
+    await pumpApp(tester);
+    await closeConnectionPopup(tester);
+    await tester.tap(find.text('Import'));
+    await pumpFrame(tester);
+
+    final editor = find.descendant(
+      of: find.byType(ImportExportModal),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(
+      editor,
+      '[{"id":"x","title":"X"},{"id":"y","title":"Y"}]',
+    );
+    await pumpFrame(tester);
+    await tester.tap(find.text('Import Rows'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('import-export-progress')), findsOneWidget);
+    expect(find.textContaining('Importing row 1 of 2'), findsOneWidget);
+    expect(
+      tester
+          .widget<CompassPrimaryButton>(
+            find.widgetWithText(CompassPrimaryButton, 'Importing...'),
+          )
+          .onTap,
+      isNull,
+    );
+
+    engine.releaseImport();
+    await tester.pump();
+    await pumpFrame(tester);
+    expect(find.byKey(const Key('import-export-progress')), findsNothing);
+    expect(find.textContaining('Import finished'), findsOneWidget);
+
+    // Let the success message's close timer fire.
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets(
+    'phone-width connection modal keeps its footer and legacy profiles',
+    (tester) async {
+      phoneSurface(tester, const Size(320.0, 800.0));
+      final legacy = SqlConnectionProfile.fromJson(<String, dynamic>{
+        'id': 'legacy-1',
+        'name': 'Legacy server',
+        'uri': 'mongodb://old.example:27017',
+      });
+      await tester.pumpWidget(
+        isolatedFrame(
+          ConnectionModal(
+            isOpen: true,
+            onClose: () {},
+            savedConnections: <SqlConnectionProfile>[legacy],
+            onConnect: (_) async => null,
+            onSaveConnection: (_) {},
+            onDeleteConnection: (_) {},
+            onConnectSampleData: () {},
+          ),
+          size: const Size(320.0, 800.0),
+          scrollable: false,
+          positioned: true,
+        ),
+      );
+      await pumpFrame(tester);
+
+      expect(find.text('Connect to SQL Server'), findsOneWidget);
+      expect(find.text('UNSUPPORTED — legacy profile'), findsOneWidget);
+      expect(find.text('Rusa SQL — a SQL database client'), findsOneWidget);
+      expect(
+        find.widgetWithText(CompassSecondaryButton, 'Cancel'),
+        findsOneWidget,
+      );
+      expect(
+        find.widgetWithText(CompassSecondaryButton, 'Test'),
+        findsOneWidget,
+      );
+      expect(
+        find.widgetWithText(CompassSecondaryButton, 'Save & Connect'),
+        findsOneWidget,
+      );
+
+      final modalSize = tester.getSize(find.byType(ConnectionModal));
+      expect(modalSize.width, lessThanOrEqualTo(320.0));
+      expect(modalSize.height, lessThanOrEqualTo(800.0));
+    },
+  );
+
+  testWidgets('connection modal cannot be dismissed mid-connect', (
+    tester,
+  ) async {
+    final pending = Completer<String?>();
+    await tester.pumpWidget(
+      isolatedFrame(
+        ConnectionModal(
+          isOpen: true,
+          onClose: () {},
+          savedConnections: const <SqlConnectionProfile>[],
+          onConnect: (_) => pending.future,
+          onSaveConnection: (_) {},
+          onDeleteConnection: (_) {},
+          onConnectSampleData: () {},
+        ),
+        size: const Size(1200.0, 800.0),
+        scrollable: false,
+        positioned: true,
+      ),
+    );
+    await pumpFrame(tester);
+
+    final closeButton = find.byWidgetPredicate(
+      (widget) =>
+          widget is CompassIconButton && widget.semanticLabel == 'Close',
+    );
+    expect(tester.widget<CompassIconButton>(closeButton).onTap, isNotNull);
+
+    await tester.tap(
+      find.widgetWithText(CompassPrimaryButton, 'Connect').last,
+    );
+    await pumpFrame(tester);
+    expect(tester.widget<CompassIconButton>(closeButton).onTap, isNull);
+
+    pending.complete('Connection failed');
+    await tester.pumpAndSettle();
+    expect(tester.widget<CompassIconButton>(closeButton).onTap, isNotNull);
+  });
+
+  testWidgets('phone-width export modal shows all three format cards', (
+    tester,
+  ) async {
+    phoneSurface(tester, const Size(320.0, 800.0));
+    final books = databaseEngine.getTable('library', 'public', 'books')!;
+    await tester.pumpWidget(
+      isolatedFrame(
+        ImportExportModal(
+          isOpen: true,
+          onClose: () {},
+          mode: ImportExportMode.export,
+          dbName: 'library',
+          schemaName: 'public',
+          tableName: 'books',
+          rows: books.rows,
+          onImportComplete: () {},
+        ),
+        size: const Size(320.0, 800.0),
+        scrollable: false,
+      ),
+    );
+    await pumpFrame(tester);
+
+    expect(find.text('JSON'), findsOneWidget);
+    expect(find.text('CSV'), findsOneWidget);
+    expect(find.text('SQL'), findsOneWidget);
+    expect(
+      find.text('INSERT statements you can run in any SQL client'),
+      findsOneWidget,
+    );
+    expect(find.widgetWithText(CompassSecondaryButton, 'Copy'), findsOneWidget);
+    expect(
+      find.widgetWithText(CompassPrimaryButton, 'Download'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('export dialog copies SQL INSERT statements', (tester) async {
+    final books = databaseEngine.getTable('library', 'public', 'books')!;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+
+    await tester.pumpWidget(
+      isolatedFrame(
+        ImportExportModal(
+          isOpen: true,
+          onClose: () {},
+          mode: ImportExportMode.export,
+          dbName: 'library',
+          schemaName: 'public',
+          tableName: 'books',
+          rows: books.rows,
+          onImportComplete: () {},
+        ),
+        size: const Size(1200.0, 900.0),
+        scrollable: false,
+        positioned: true,
+      ),
+    );
+    await pumpFrame(tester);
+
+    await tester.tap(find.text('SQL'));
+    await pumpFrame(tester);
+    // The modal is 512 px wide, so it uses the compact footer ("Copy").
+    await tester.tap(
+      find.widgetWithText(CompassSecondaryButton, 'Copy'),
+    );
+    await pumpFrame(tester);
+    // The progress panel is up while serialization runs.
+    expect(find.byKey(const Key('import-export-progress')), findsOneWidget);
+    expect(find.textContaining('Preparing 2 rows'), findsOneWidget);
+
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('import-export-progress')), findsNothing);
+    expect(find.textContaining('INSERT INTO books'), findsOneWidget);
+    expect(find.text('Copied 2 rows to clipboard.'), findsOneWidget);
+  });
+
+  testWidgets('phone action sheet is capped to the viewport height', (
+    tester,
+  ) async {
+    phoneSurface(tester, const Size(320.0, 640.0));
+    await tester.pumpWidget(
+      isolatedFrame(
+        CompassActionSheet(
+          isOpen: true,
+          title: 'Actions',
+          onClose: () {},
+          items: [
+            for (var i = 0; i < 30; i++)
+              CompassActionSheetItem(
+                label: 'Item $i',
+                svg: CompassSvgIcons.table,
+                onTap: () {},
+              ),
+          ],
+        ),
+        size: const Size(320.0, 640.0),
+        scrollable: false,
+      ),
+    );
+    await pumpFrame(tester);
+
+    expect(find.text('Actions'), findsOneWidget);
+    expect(find.text('Item 0'), findsOneWidget);
+    expect(find.text('Cancel'), findsOneWidget);
+    final sheetSize = tester.getSize(find.byType(CompassActionSheet));
+    expect(sheetSize.width, lessThanOrEqualTo(320.0));
+    expect(sheetSize.height, lessThanOrEqualTo(640.0));
+  });
+
+  testWidgets(
+    'first run shows the welcome tour instead of the connection popup',
+    (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      desktopSurface(tester);
+      await pumpApp(tester);
+
+      expect(find.byType(OnboardingModal), findsOneWidget);
+      expect(find.text('hello, I am'), findsOneWidget);
+      expect(find.text('a SQL database client'), findsOneWidget);
+      expect(find.text('1 / 4'), findsOneWidget);
+      expect(find.text('Connect to SQL Server'), findsNothing);
+    },
+  );
+
+  testWidgets('Skip reaches the terms slide but cannot bypass EULA consent', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    desktopSurface(tester);
+    await pumpApp(tester);
+
+    await tester.tap(find.text('Skip'));
+    await pumpFrame(tester);
+    expect(find.text('Accept License Agreement'), findsOneWidget);
+    expect(find.text('4 / 4'), findsOneWidget);
+
+    Finder doneButton() => find.widgetWithText(CompassPrimaryButton, 'Done');
+    expect(tester.widget<CompassPrimaryButton>(doneButton()).onTap, isNull);
+
+    await tester.tap(
+      find.text('I accept the End User License Agreement (EULA).'),
+    );
+    await pumpFrame(tester);
+    expect(tester.widget<CompassPrimaryButton>(doneButton()).onTap, isNotNull);
+
+    await tester.tap(doneButton());
+    await pumpFrame(tester);
+    expect(find.text('hello, I am'), findsNothing);
+    expect(find.text('Accept License Agreement'), findsNothing);
+    // Finishing the tour goes to the connection dialog, not the local data.
+    expect(find.byType(ConnectionModal), findsOneWidget);
+    expect(find.text('Connect to SQL Server'), findsOneWidget);
+  });
+
+  testWidgets('disconnect opens the connection dialog', (tester) async {
+    desktopSurface(tester);
+    await pumpApp(tester);
+
+    // Connect to the bundled sample data through the dialog.
+    final sampleRow = find
+        .ancestor(
+          of: find.text('Bundled SQL sample data'),
+          matching: find.byType(Row),
+        )
+        .first;
+    await tester.tap(
+      find.descendant(
+        of: sampleRow,
+        matching: find.widgetWithText(CompassPrimaryButton, 'Connect'),
+      ),
+    );
+    await pumpFrame(tester);
+    // A closed modal's contents are not mounted; its title disappears.
+    expect(find.text('Connect to SQL Server'), findsNothing);
+    expect(find.byType(CompassSidebar), findsOneWidget);
+
+    await tester.tap(find.text('Disconnect'));
+    await pumpFrame(tester);
+
+    expect(find.byType(ConnectionModal), findsOneWidget);
+    expect(find.text('Connect to SQL Server'), findsOneWidget);
+  });
+
+  testWidgets('Show DDL tab is available for tables', (tester) async {
+    desktopSurface(tester);
+    await pumpApp(tester);
+    await closeConnectionPopup(tester);
+
+    expect(find.text('Show DDL'), findsOneWidget);
+    await tester.tap(find.text('Show DDL'));
+    await pumpFrame(tester);
+
+    expect(find.byType(ShowDdlView), findsOneWidget);
+    expect(find.text('Table DDL — library.public.books'), findsOneWidget);
+
+    final ddlEditor = find.descendant(
+      of: find.byType(ShowDdlView),
+      matching: find.byType(EditableText),
+    );
+    expect(
+      tester.widget<EditableText>(ddlEditor).controller,
+      isA<SqlSyntaxTextController>(),
+      reason: 'the DDL script is rendered with SQL colours',
+    );
+    expect(find.text('Update View'), findsNothing);
+    expect(find.widgetWithText(CompassSecondaryButton, 'Copy DDL'),
+        findsOneWidget);
+
+    final editor = find.descendant(
+      of: find.byType(ShowDdlView),
+      matching: find.byType(EditableText),
+    );
+    expect(tester.widget<EditableText>(editor).readOnly, isTrue);
+    expect(
+      tester.widget<EditableText>(editor).controller.text,
+      contains('CREATE TABLE "public"."books"'),
+    );
+    expect(
+      tester.widget<EditableText>(editor).controller.text,
+      contains('PRIMARY KEY ("id")'),
+    );
+  });
+
+  testWidgets('Show DDL tab shows a view definition read-only', (
+    tester,
+  ) async {
+    await databaseEngine.createView(
+      'library',
+      'public',
+      'book_titles',
+      'SELECT title FROM books',
+    );
+    desktopSurface(tester);
+    await pumpApp(tester);
+    await closeConnectionPopup(tester);
+
+    await tester.tap(find.text('book_titles').first);
+    await pumpFrame(tester);
+    await tester.tap(find.text('Show DDL'));
+    await pumpFrame(tester);
+
+    expect(find.byType(ShowDdlView), findsOneWidget);
+    expect(find.text('View DDL — library.public.book_titles'), findsOneWidget);
+    expect(find.text('Update View'), findsNothing);
+    expect(
+      find.widgetWithText(CompassSecondaryButton, 'Copy DDL'),
+      findsOneWidget,
+    );
+
+    final editor = find.descendant(
+      of: find.byType(ShowDdlView),
+      matching: find.byType(EditableText),
+    );
+    expect(tester.widget<EditableText>(editor).readOnly, isTrue);
+    expect(
+      tester.widget<EditableText>(editor).controller.text,
+      'CREATE OR REPLACE VIEW "public"."book_titles" AS\n'
+      'SELECT title FROM books;',
+    );
+  });
+
+  testWidgets('Relations and Triggers tabs show table metadata', (
+    tester,
+  ) async {
+    desktopSurface(tester);
+    await pumpApp(tester);
+    await closeConnectionPopup(tester);
+
+    await tester.tap(find.text('Relations'));
+    await pumpFrame(tester);
+    expect(find.byType(RelationsView), findsOneWidget);
+    Finder inRelations(String text) => find.descendant(
+          of: find.byType(RelationsView),
+          matching: find.text(text),
+        );
+    expect(inRelations('books_publisher_id_fkey'), findsOneWidget);
+    expect(inRelations('publisher_id'), findsOneWidget);
+    expect(inRelations('publishers'), findsOneWidget);
+    expect(inRelations('CASCADE'), findsOneWidget);
+    expect(inRelations('SET NULL'), findsOneWidget);
+
+    await tester.tap(find.text('Triggers'));
+    await pumpFrame(tester);
+    expect(find.byType(TriggersView), findsOneWidget);
+    Finder inTriggers(String text) => find.descendant(
+          of: find.byType(TriggersView),
+          matching: find.text(text),
+        );
+    expect(inTriggers('books_updated_at'), findsOneWidget);
+    expect(inTriggers('BEFORE'), findsOneWidget);
+    expect(inTriggers('UPDATE'), findsOneWidget);
+    expect(
+      inTriggers('EXECUTE FUNCTION set_updated_at()'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('Indexes tab shows unique and primary flags', (tester) async {
+    desktopSurface(tester);
+    await pumpApp(tester);
+    await closeConnectionPopup(tester);
+    await tester.tap(find.text('Indexes'));
+    await pumpFrame(tester);
+
+    expect(find.text('UNIQUE'), findsOneWidget);
+    expect(find.text('PRIMARY'), findsOneWidget);
+    expect(find.text('SIZE'), findsNothing);
+    expect(find.text('PROPERTIES'), findsNothing);
+    // books_isbn_key is unique but not primary; books_pkey is both.
+    expect(find.text('books_isbn_key'), findsOneWidget);
+    expect(find.text('books_pkey'), findsOneWidget);
+  });
+
+  testWidgets('sidebar lists functions and opens their definition', (
+    tester,
+  ) async {
+    desktopSurface(tester);
+    await pumpApp(tester);
+    await closeConnectionPopup(tester);
+
+    expect(find.text('FUNCTIONS'), findsWidgets);
+    await tester.tap(find.text('set_updated_at()'));
+    await pumpFrame(tester);
+
+    expect(find.byType(ShowDdlView), findsOneWidget);
+    expect(
+      find.textContaining('Function DDL — library.public.set_updated_at()'),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('CREATE FUNCTION public.set_updated_at()'),
+      findsOneWidget,
+    );
+    // Function tabs have no section tabs.
+    expect(find.text('Relations'), findsNothing);
+    expect(find.text('Triggers'), findsNothing);
+  });
+
+  testWidgets('Partitions tab lists the partitions of a table', (tester) async {
+    desktopSurface(tester);
+    await pumpApp(tester);
+    await closeConnectionPopup(tester);
+
+    expect(find.text('Partitions'), findsOneWidget);
+    await tester.tap(find.text('Partitions'));
+    await pumpFrame(tester);
+
+    expect(find.byType(PartitionsView), findsOneWidget);
+    expect(find.text('books_2022'), findsOneWidget);
+    expect(find.text('books_2023'), findsOneWidget);
+    expect(find.text('RANGE'), findsWidgets);
+  });
+
+  testWidgets('partition create, rename and drop work from the UI', (
+    tester,
+  ) async {
+    desktopSurface(tester);
+    await pumpApp(tester);
+    await closeConnectionPopup(tester);
+    await tester.tap(find.text('Partitions'));
+    await pumpFrame(tester);
+
+    await tester.tap(find.text('Create Partition'));
+    await pumpFrame(tester);
+    expect(find.byType(PartitionModal), findsOneWidget);
+
+    final fields = find.descendant(
+      of: find.byType(PartitionModal),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(fields.at(0), 'books_2024');
+    await tester.enterText(
+      fields.at(1),
+      "FOR VALUES FROM ('2024-01-01') TO ('2025-01-01')",
+    );
+    await tester.tap(
+      find.descendant(
+        of: find.byType(PartitionModal),
+        matching: find.widgetWithText(CompassPrimaryButton, 'Create'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    drainExceptions(tester);
+    expect(find.text('books_2024'), findsOneWidget);
+
+    final rename = find.byWidgetPredicate(
+      (widget) =>
+          widget is CompassIconButton &&
+          widget.semanticLabel == 'Rename partition books_2024',
+    );
+    await tester.tap(rename);
+    await pumpFrame(tester);
+    final renameFields = find.descendant(
+      of: find.byType(PartitionModal),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(renameFields.at(0), 'books_latest');
+    await tester.tap(
+      find.descendant(
+        of: find.byType(PartitionModal),
+        matching: find.widgetWithText(CompassPrimaryButton, 'Rename'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    drainExceptions(tester);
+    expect(find.text('books_latest'), findsOneWidget);
+
+    final drop = find.byWidgetPredicate(
+      (widget) =>
+          widget is CompassIconButton &&
+          widget.semanticLabel == 'Drop partition books_latest',
+    );
+    await tester.tap(drop);
+    await pumpFrame(tester);
+    expect(find.byType(DropPartitionModal), findsOneWidget);
+    await tester.tap(
+      find.widgetWithText(CompassDangerButton, 'Drop Partition'),
+    );
+    await tester.pumpAndSettle();
+    drainExceptions(tester);
+    expect(find.text('books_latest'), findsNothing);
+    expect(
+      databaseEngine
+          .getTable('library', 'public', 'books')!
+          .partitions
+          .map((p) => p.name),
+      <String>['books_2022', 'books_2023'],
+    );
+  });
+
+  testWidgets('Partitions tab is hidden for views', (tester) async {
+    await databaseEngine.createView(
+      'library',
+      'public',
+      'book_titles',
+      'SELECT title FROM books',
+    );
+    desktopSurface(tester);
+    await pumpApp(tester);
+    await closeConnectionPopup(tester);
+
+    await tester.tap(find.text('book_titles').first);
+    await pumpFrame(tester);
+
+    expect(find.text('Partitions'), findsNothing);
+    expect(find.text('Show DDL'), findsOneWidget);
+  });
+}

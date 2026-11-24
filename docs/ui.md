@@ -1,0 +1,136 @@
+# Widgets & Theming — `lib/widgets/*`, `lib/theme/*`, `lib/icons/*`
+
+Companion to root `AGENTS.md`. Covers the custom modal primitives, the SQL table views,
+the chrome widgets (header/sidebar/query bar/tab bar/SQL tab), icons and themes.
+Target callback shapes for the rewrite are in `docs/sql-api-contract.md`.
+
+## Design rules
+
+- No Material widgets: no `MaterialApp`, `Scaffold`, `Theme`, `Icon` or `TextField`. The app
+  uses `CompassSvg` + `CompassSvgIcons.<name>`, `CompassInput` (bare `EditableText`), and
+  `CompassTypography` factories.
+- Every root-stack modal returns `SizedBox.shrink()` when closed (AGENTS.md invariant 5).
+- Icon-only controls use `CompassIconButton` (guarantees the tap target without changing the
+  glyph size); hover feedback uses `CompassHover`'s builder API. `color` defaults to
+  `theme.textSecondary` — every `CompassSvgIcons` glyph is drawn with `currentColor`, so an
+  unfiltered SVG renders black and disappears on dark palettes. Pass `color` only to
+  override (disabled states use `theme.border`).
+- Label truncation (`Flexible` + `TextOverflow.ellipsis`) and horizontally scrollable
+  toolbars are preferred over letting a phone layout overflow.
+
+## Modal primitives — `lib/widgets/modals/compass_modal.dart`
+
+| Widget | Props / behavior |
+|---|---|
+| `CompassModalShell` | `isOpen`, `maxWidth = 448`, `children`, `onBackdropTap?` → `SizedBox.shrink()` when closed, else `Positioned.fill` → `CompassColors.modalOverlay` → centered card (`bgPanel`, radius 12, shadow, padding 20, `maxHeight = viewport - 64`) with a `SingleChildScrollView > Column`. Outer backdrop `GestureDetector` + inner tap absorber so only backdrop clicks close. Must be a direct child of the root `Stack`. |
+| `CompassModalHeader` | icon chip + title/subtitle + close button; `showClose: false` for gated flows |
+| `CompassFieldLabel` | label + optional trailing hint |
+| `CompassInput` | `controller`, `placeholder`, `autofocus`, `maxLines`, `minLines`, `mono`, `obscureText`, `suffix`, `onChanged`, `onSubmitted`. Built directly on `EditableText`, owns a `FocusNode`, wraps itself in a `CompositedTransformTarget` and wires the custom copy/paste menu. |
+| `CompassPrimaryButton` / `CompassSecondaryButton` / `CompassDangerButton` | `label`, `iconSvg?`, `onTap?`; use density-aware minimum tap targets; disabled state mutes the fill |
+| `CompassErrorBanner` | rose banner for validation/connection errors |
+| `CompassModalFooter` | right-aligned actions; wraps on touch |
+
+All modals reset their controllers in `didUpdateWidget` when `isOpen` flips false→true.
+
+## Modals — `lib/widgets/modals/`
+
+| Modal | Purpose |
+|---|---|
+| `ConnectionModal` | **Own `Positioned.fill` overlay** (fixed width 560, no `CompassModalShell`). PostgreSQL / MySQL-MariaDB dialect chips; connection-string field with copy button; advanced host / port / database / username / password / SSL mode. URI ↔ form sync uses `SqlConnectionProfile.composeUri` / `SqlConnectionProfile.parse` behind a `_syncingUri` guard. Defaults: `localhost`, 5432 / 3306, `postgres` database for PostgreSQL, `require` SSL; choosing `disable` or `prefer` shows an unencrypted-connection warning. **SSH Tunnel** section (`ssh-tunnel-toggle`): off by default; when enabled it shows SSH host/port, username, an authentication chip pair (Password / Private Key — `ssh-auth-password` / `ssh-auth-key`) and either an obscured SSH password or a **Browse**d private-key file plus optional passphrase (the path is never typed: `ssh-key-picker` shows the chosen file name/full path and `ssh-key-browse` opens the OS picker with no extension filter, since OpenSSH keys are usually extension-less). The tunnel settings are validated before Test/Connect/Save & Connect (the reason is shown inline) and saved with the profile, outside the SQL URI. Actions: Test, Connect, Save & Connect, Update & Connect (when editing), Cancel; per-profile Connect / Edit / Delete; bundled sample-data section. Legacy profiles from MongoDB-only builds are labelled `UNSUPPORTED — legacy profile` and cannot be connected. Saved profiles persist through `AppPreferences.savedConnections`; an empty stored list stays empty. |
+| `CreateDatabaseModal`, `CreateTableModal`, `RenameModal`, `DropDatabaseModal`, `DropTableModal`, `DropIndexModal`, `CreateIndexModal` | DDL forms; index fields are column names with ascending/descending direction and a hand-rolled unique checkbox. Destructive forms require typing the target name. |
+| `PartitionModal`, `DropPartitionModal` | Partition create/rename and drop confirmation. Create collects a name, strategy pills (RANGE/LIST/HASH for PostgreSQL; RANGE/LIST for MySQL) and the dialect-specific bounds clause. Rename shows the immutable bounds for context; drop lists the partition being removed and warns that its rows are dropped. |
+| `ColumnModal`, `ColumnSqlConfirmationModal` | Add/edit column form (name, type, nullable, default, comment; primary key stays NOT NULL). Data type is a dialect-aware hand-rolled dropdown of common SQL types; an existing custom type stays selectable when editing. **Review SQL** does not execute anything: it opens a second modal showing the exact dialect-aware `ALTER TABLE` / `COMMENT ON COLUMN` statements before **Execute SQL**. Deleting a column skips the form and shows that confirmation directly. |
+| `InsertRowModal` | `onInsert → String?`: `null` closes the modal; non-null shows a `CompassErrorBanner`. Clone always inserts a fresh row. |
+| `DeleteRowModal` | Danger confirmation showing the row's primary key and optional JSON preview. |
+| `ImportExportModal` | **JSON / CSV / SQL** format cards on both import and export (`.sql` files are detected by extension). Clipboard/file actions (`file_selector`), preview + status banner. SQL export emits one `INSERT INTO … VALUES …;` per row via `buildSqlInsertStatements` (`lib/utils/sql_export.dart`), so its output can be pasted straight back into Import; query results use the placeholder table name `query_result` and the dialog says to rename it. Import also shows **Import Mode** (`import-mode-append` / `import-mode-replace`, with a destructive warning for replace and a `Replace & Import` button) and **On Duplicate Primary Key** (`import-conflict-first` / `import-conflict-last`), both applied by `databaseEngine.importRows` in one transaction. Long operations show a progress panel (`import-export-progress`) with a label, percentage and `CompassProgressBar`: determinate for row-by-row import/serialization, indeterminate while saving/copying. Buttons, Cancel, header close and backdrop are disabled while busy. The Query tab opens it with `exportTitle: 'Export Result'` and the last `SqlQueryResult.rows`. |
+| `EulaModal`, `PrivacyPolicyModal` | Render the bundled `EULA.md` / `PRIVACY.md` via `CompassMarkdownView`; edit the Markdown, not the widget. |
+| `AboutModal` | `maxWidth 320`; deer brand mark, `r u s a` wordmark, tagline **a SQL database client**, `Version <pubspec>` chip (`AboutModal.appVersion`, mirrored from `pubspec.yaml` through `lib/app_info.dart`), and a non-affiliation disclaimer naming PostgreSQL and MySQL/MariaDB as descriptive trademarks. |
+| `OnboardingModal` | First-run welcome tour, a full-window cover (not a `CompassModalShell`). Four slides: welcome → sample data → theme → terms. Sample-data slide names the `library` and `social_networks` SQL tables and explains that the connection dialog opens when the tour finishes (and can be reopened from the header). The terms slide renders the full `EULA.md` in its own scrolling box with the acceptance controls pinned below. No close button, no backdrop dismissal; **Skip** jumps to the terms slide. Primary action stays disabled until the EULA box is ticked (first run); replays show **Done**. `onFinish` persists `eula_accepted` / `onboarding_done`. Design: 56 px header with `n / N` counter + Skip, one centered 448 px column, 12 px cards with accent ring, quiet bottom bar. |
+| SQL command confirmation modal | Own `Positioned.fill` overlay (width 512) for risky SQL statements. |
+| `ExportScopeModal` | Confirmation shown by **Export Result** in the Query/SQL tab before the export modal. Two choices: **Current page** (the rows in the grid) and **Everything** (re-runs the last statement without the page cap). While the uncapped run is in flight it shows an indeterminate `CompassProgressBar` and "Running the statement without the page cap…", disables both choices/Cancel/backdrop, and surfaces failures in a `CompassErrorBanner`. Keys: `export-scope-page`, `export-scope-all`. |
+| `CompassActionSheet` | Touch overflow sheet; a root-`Stack` child like the modals. Header sheet carries Connect / Reset Samples / Open SQL tab / Disconnect / theme picker / Report Bug / EULA / Privacy / Show Welcome Screen / About; query sheet carries query-option actions. |
+| `CompassProgressBar` | Dependency-free bar in `lib/widgets/compass_progress_bar.dart`. `value: null` slides an indeterminate segment (uncapped query runs, save/copy); `value: 0.0–1.0` fills left-to-right (import rows, export serialization). |
+
+## Table views — `lib/widgets/views/`
+
+Most class names stay stable across the SQL rewrite (the former `SchemaView` is now
+`StructureView`), and their data types changed:
+
+| Widget | Target props / behavior |
+|---|---|
+| `DocumentTreeView` | `table: SqlTable`, `rows: List<SqlRow>`, `onEditRow`, `onCloneRow`, `onDeleteRow`. One card per row with a primary-key badge and copy/pencil/trash actions; recursive value tree, collapsed by default, SQL-type-coloured labels (reusing the `theme.bson*` tokens). |
+| `DocumentJsonView` | `table`, `rows`, `onUpdateRow`. Pretty JSON per row; inline editing swaps the body for a multi-line `CompassInput` with Save/Cancel. Invalid JSON keeps the editor open with a `CompassErrorBanner`. |
+| `DocumentTableView` | `table`, `rows`, `onEditRow`, `onDeleteRow`. Grid with columns from `SqlColumn`, primary-key column first; no clone action in table mode. The header stays pinned and the body scrolls vertically, while the whole grid scrolls horizontally together, so a page taller than the viewport scrolls instead of overflowing. |
+| No-primary-key rows | When `SqlTable.hasPrimaryKey` is false, the table view does not add a synthetic empty key column (and its `NULL` cells), and tree/JSON views omit the `key: ""` badge. JSON saves never write an empty key. |
+| `StructureView` | `table`, `onAddColumn`, `onEditColumn`, `onDeleteColumn`; the renamed **Structure** tab. Table grid mirroring `IndexesView` with column name, type, nullable, default, comment, primary-key flag and row actions; narrow widths scroll horizontally. Views are read-only. |
+| `RelationsView` | `table`; the **Relations** tab (tables only). Read-only horizontal-scroll grid of foreign keys: constraint name, local column, FK schema, FK table, FK column, ON UPDATE, ON DELETE. |
+| `IndexesView` | `table`, `onCreateIndex`, `onDropIndex`; index name, columns, **UNIQUE** and **PRIMARY** yes/no flags and the drop action. The old PROPERTIES and SIZE columns are gone. |
+| `TriggersView` | `table`; the **Triggers** tab (tables only). Read-only horizontal-scroll grid with trigger name, timing (BEFORE/AFTER/INSTEAD OF), events and the executed statement. |
+| `PartitionsView` | `table`, `onCreatePartition`, `onRenamePartition`, `onDropPartition`; the **Partitions** tab for tables only. Horizontal-scroll grid with partition name, strategy, bounds, row count, size and rename/drop actions. |
+| `SqlQueryView` | Replaces `AggregationsView`: `db, schema, table, initialSql`, `onResult(result, sql, page)`, `onSqlChanged`, `onExportResult`, plus `initialResult` / `initialLastSql` / `initialResultPage` for restoring a tab and `databases` / `onSelectDatabase` for the **Database** picker (`sql-database-dropdown`, options `sql-database-option-<name>`). The picker renders only when a database list is supplied, and `main.dart` supplies it for SQL tabs only — a table tab's Query section stays scoped to the sidebar selection. SQL-coloured raw SQL editor with **Auto Format** (`formatSql`, whitespace-only re-indent), Copy SQL, Run and **Export Result** actions, result grid, error banner and row count. SELECTs are fetched 200 rows at a time; Previous/Next re-run the last statement with a new OFFSET, so the whole result is navigable without materialising it. A full page of an inexact result keeps Next enabled even when the driver omits the look-ahead row, and an empty page shows "No rows on this page" with Previous still available. A leading `-- …` comment above the SELECT does not disable paging. The former Save as View action is gone. |
+| `ShowDdlView` | Read-only DDL for both tables and views. A view shows `CREATE OR REPLACE VIEW … AS SELECT …;` from `buildViewDdl`; a table shows a `CREATE TABLE` script from `buildTableDdl`. There is no Update View action — copy the script or **Open in Query** to change the object. **Reload** re-fetches a view definition with `refreshViewDefinition`; the tab also loads it on open when missing, showing the real catalog error in the script when it cannot. The script is SQL-coloured through `SqlSyntaxTextController`, like the Query tab. |
+
+## Chrome widgets — `lib/widgets/`
+
+| Widget | Notes |
+|---|---|
+| `CompassHeader` | 56 px bar: Rusa mark + wordmark → connect modal, connection pill, Reset Samples (local engine only), **SQL** (opens a new SQL tab via `onOpenSqlTab`; works without a table, defaulting to the selected — else first — database), Disconnect/Connect. Below 1100 px the labelled actions move into a `CompassActionSheet` and a `⋮` button opens the theme picker / Report Bug / EULA / Privacy / Welcome / About menu. The selected `CompassThemeVariant` is passed in explicitly. |
+| `CompassSidebar` | 256 px docked tree (overlay drawer ≤ 320 px on touch): the search box filters the tree rather than just selecting containers — a table/function is shown only when its own name matches, and databases/schemas survive only as ancestors of a match (or when they match themselves, which keeps their whole subtree browsable). Non-matching siblings are hidden and every match is auto-expanded. expandable databases, trailing create/rename/drop controls, refresh + Create Database footer. Tables and views list first, then a `FUNCTIONS` group per schema (`signature` + return type) that calls `onOpenFunction(db, schema, name)`; table selection uses `onOpenTable(db, schema, table)`. |
+| `CompassQueryBar` | SQL-coloured WHERE field plus ORDER BY / OFFSET / LIMIT options; the old COLUMNS projection input is gone and the engine always selects `*`. **Nothing executes on type**: options commit only on **Find** (`onExecute`). Options toggle is owned by `main.dart` so the touch overflow sheet can drive it. On narrow windows the WHERE field takes full width and the buttons wrap. Its `Time:` readout uses `formatExecutionTime` (`utils/sql_duration.dart`), so sub-millisecond work reads in µs instead of `0.0ms`. |
+| `CollectionTabBar` | Browser-like tabs; each `CollectionTab` stores its own database/schema/table, section, view mode and query options. A SQL tab (`isSqlTab`) gets a `code` icon and the title **SQL** with its `db.schema` subtitle, so it is distinguishable from the table tab it mirrors. |
+There is no document-shell command interpreter any more; completion suggests SQL keywords,
+database/schema/table names and column names.
+
+## Touch layer and system insets
+
+- `CompassDensity.of(context)` supplies `minTapTarget` (20 dp desktop / **44 dp** touch).
+  Touch profile when viewport < 768 dp or the platform is Android/iOS/Fuchsia; the docked
+  desktop layout switches at 1024 dp on touch platforms (`desktopBreakpointFor`).
+- OS text scale is clamped to 0.8–1.3; the shell `Column` is wrapped in
+  `SafeArea(top: false)` so the keyboard/nav-bar inset does not break the dense layout.
+- Horizontally scrollable toolbars keep the Table/JSON/Tree switcher, row count and pager
+  usable at 320 px.
+
+## Text selection context menu — `lib/widgets/compass_text_menu.dart`
+
+Material's `AdaptiveTextSelectionToolbar` needs `MaterialLocalizations`, so bare
+`EditableText`s get `contextMenuBuilder: compassTextContextMenuBuilderFor(link, density: …)`
+and `onTapOutside: compassHandleTapOutside`, and must be wrapped in a
+`CompositedTransformTarget(link: …)` with a matching `LayerLink` (otherwise the menu opens in
+the window corner). The menu itself is a `CompositedTransformFollower` placed below the field,
+or above it for fields near the bottom edge. Copy/paste do nothing without this wiring.
+`CompassInput` and the query bar fields use it; the sidebar search field is a plain
+`EditableText` and does not.
+
+## Icons — `lib/icons/compass_svg_icons.dart`
+
+`CompassSvg({required String svgString, double size, Color color})` renders inline SVG
+strings from `CompassSvgIcons` (no asset files, no Material `Icon`). The catalog includes
+`rusa`, `database`, `table`, `search`, `terminal` (kept from the removed shell), `code`,
+`check`, `copy`, `pencil`, `trash`, `chevronDown`/`chevronUp` and `close`. Add new icons as
+new `static const String` SVG literals using `currentColor` for strokes.
+
+## Typography and themes
+
+- `CompassTypography` factories: `title`, `header`, `bodyRegular`, `bodyMedium`, `caption`,
+  `monoSmall`, `monoMedium`, `monoRegular`. Families ship with the app: `Inter` (UI),
+  `JetBrains Mono` (code) and `Outfit` (display) — keep these in sync with `pubspec.yaml`.
+  `google_fonts` is in pubspec but deliberately not imported.
+- `CompassTheme` is an `InheritedWidget` carrying a `CompassThemeVariant`; colors come from
+  `CompassTheme.of(context)` getters. In `main.dart` State use `CompassTheme.palette(_themeVariant)`
+  because its context sits above the provider.
+- Variants (`lib/theme/compass_theme_presets.dart`): dark `rainForestNight` (**default**),
+  `dracula`, `tokyoNight`, `nightOwl`; light `sunnyRainForest`, `monokaiLight`,
+  `tokyoNightLight`, `materialLight`. The header menu and touch sheet group them as
+  `DARK THEMES` / `LIGHT THEMES`.
+- `CompassColors` holds semantic tokens (error/warning/info, `modalOverlay`, scrollbars) and
+  the legacy `bson*` syntax colors, reused for SQL type highlighting.
+- `formatSql` (`lib/utils/sql_formatter.dart`) re-indents a statement: one column per line
+  for multi-item `SELECT`/`SET`/`VALUES`/`RETURNING` lists, `AND`/`OR` conditions on their
+  own indented line, joins/`ON`/`GROUP BY`/`ORDER BY` on new lines and subqueries indented one
+  level. It only moves whitespace — casing, strings and comments are untouched, and unknown
+  characters are preserved — so **Auto Format** is always safe to press.
+- `SqlSyntaxTextController` (`lib/utils/sql_syntax_text_controller.dart`) colours keywords,
+  strings, numbers, comments, quoted identifiers and functions in every `CompassThemeVariant`.
+  It is used by the query bar WHERE field, the Query tab editor and the DDL tab; the older
+  `JsonSyntaxTextController` remains for JSON-only surfaces.

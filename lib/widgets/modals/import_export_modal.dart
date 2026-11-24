@@ -1,0 +1,1023 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:file_selector/file_selector.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import '../../icons/compass_svg_icons.dart';
+import '../../models/sql_models.dart';
+import '../../services/sql_engine.dart';
+import '../../theme/compass_colors.dart';
+import '../../theme/compass_theme.dart';
+import '../../theme/compass_typography.dart';
+import '../../utils/sql_export.dart';
+import '../../utils/sql_import_parser.dart';
+import '../compass_progress_bar.dart';
+import 'compass_modal.dart';
+
+enum ImportExportMode { export, import }
+
+/// Import and export table rows as JSON, CSV or SQL `INSERT` statements.
+///
+/// Export can copy the serialized rows to the clipboard or save them to disk.
+/// Import accepts a file or pasted text and inserts each parsed row through the
+/// active SQL engine before notifying the host.
+class ImportExportModal extends StatefulWidget {
+  final bool isOpen;
+  final VoidCallback onClose;
+  final ImportExportMode mode;
+  final String dbName;
+  final String schemaName;
+  final String tableName;
+  final List<SqlRow> rows;
+  final VoidCallback onImportComplete;
+
+  /// Optional title override, e.g. "Export Result" for a query result set.
+  final String? exportTitle;
+
+  const ImportExportModal({
+    super.key,
+    required this.isOpen,
+    required this.onClose,
+    required this.mode,
+    required this.dbName,
+    required this.schemaName,
+    required this.tableName,
+    required this.rows,
+    required this.onImportComplete,
+    this.exportTitle,
+  });
+
+  @override
+  State<ImportExportModal> createState() => _ImportExportModalState();
+}
+
+class _ImportExportModalState extends State<ImportExportModal> {
+  String _format = 'json';
+  late final TextEditingController _importController = TextEditingController();
+  String? _statusText;
+  bool _statusIsError = false;
+  String _exportPreview = '';
+  String? _fileName;
+  int? _fileRowCount;
+  bool _isPickingFile = false;
+  bool _isImporting = false;
+  bool _isExporting = false;
+
+  /// 0.0–1.0 while work is measurable, null for an indeterminate bar.
+  double? _progress;
+  String? _progressLabel;
+
+  bool get _isBusy => _isImporting || _isExporting;
+
+  /// Import behaviour: keep existing rows or clear them first.
+  SqlImportMode _importMode = SqlImportMode.append;
+
+  /// Which row survives a primary-key collision.
+  SqlImportConflict _importConflict = SqlImportConflict.keepLast;
+
+  CompassTheme get _theme => CompassTheme.of(context);
+
+  @override
+  void didUpdateWidget(covariant ImportExportModal oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isOpen && !oldWidget.isOpen) {
+      _format = 'json';
+      _importController.text = '';
+      _statusText = null;
+      _statusIsError = false;
+      _exportPreview = '';
+      _fileName = null;
+      _fileRowCount = null;
+      _isPickingFile = false;
+      _isImporting = false;
+      _isExporting = false;
+      _progress = null;
+      _progressLabel = null;
+      _importMode = SqlImportMode.append;
+      _importConflict = SqlImportConflict.keepLast;
+    }
+  }
+
+  @override
+  void dispose() {
+    _importController.dispose();
+    super.dispose();
+  }
+
+  /// Shows the progress panel before starting work, then yields once so the
+  /// shell can paint it before the heavy synchronous part begins.
+  Future<void> _beginWork(String label) async {
+    setState(() {
+      _isImporting = widget.mode == ImportExportMode.import;
+      _isExporting = widget.mode == ImportExportMode.export;
+      _progress = 0.0;
+      _progressLabel = label;
+      _statusText = null;
+    });
+    await Future<void>.delayed(Duration.zero);
+  }
+
+  void _setProgress(int done, int total, String label) {
+    if (!mounted) return;
+    setState(() {
+      _progress = total <= 0 ? 1.0 : (done / total).clamp(0.0, 1.0);
+      _progressLabel = label;
+    });
+  }
+
+  void _setIndeterminateProgress(String label) {
+    if (!mounted) return;
+    setState(() {
+      _progress = null;
+      _progressLabel = label;
+    });
+  }
+
+  void _endWork() {
+    if (!mounted) return;
+    setState(() {
+      _isImporting = false;
+      _isExporting = false;
+      _progress = null;
+      _progressLabel = null;
+    });
+  }
+
+  /// Lets Flutter paint a progress update between chunks of serialization.
+  Future<void> _yieldFrame() => Future<void>.delayed(Duration.zero);
+
+  List<String> _csvHeader() {
+    final keys = <String>[];
+    for (final row in widget.rows) {
+      for (final key in row.data.keys) {
+        if (!keys.contains(key)) keys.add(key);
+      }
+    }
+    return keys;
+  }
+
+  /// Serializes in chunks, yielding between them so the progress bar repaints
+  /// on large exports (notably "Everything" query results).
+  Future<String> _buildExportContent() async {
+    final rows = widget.rows;
+    final total = rows.length;
+
+    if (_format == 'json') {
+      final content = const JsonEncoder.withIndent('  ')
+          .convert(rows.map((row) => row.data).toList());
+      _setProgress(total, total, 'Prepared $total rows.');
+      await _yieldFrame();
+      return content;
+    }
+
+    const chunk = 25;
+    if (_format == 'sql') {
+      final columns = _csvHeader();
+      if (columns.isEmpty || rows.isEmpty) return '';
+      final buffer = StringBuffer();
+      for (var start = 0; start < rows.length; start += chunk) {
+        final end = (start + chunk > rows.length) ? rows.length : start + chunk;
+        buffer.write(
+          buildSqlInsertStatements(
+            widget.tableName,
+            columns,
+            rows.sublist(start, end).map((row) => row.data),
+          ),
+        );
+        if (end < rows.length) buffer.write('\n');
+        _reportChunk(end, rows.length);
+      }
+      return buffer.toString();
+    }
+
+    if (rows.isEmpty) return '';
+    final keys = _csvHeader();
+    final buffer = StringBuffer(keys.map(_csvCell).join(','));
+    for (var start = 0; start < rows.length; start += chunk) {
+      final end = (start + chunk > rows.length) ? rows.length : start + chunk;
+      for (var i = start; i < end; i++) {
+        final row = rows[i];
+        final cells = keys.map((key) {
+          final value = row[key];
+          if (value == null) return '';
+          final text =
+              value is Map || value is List ? jsonEncode(value) : '$value';
+          return _csvCell(text);
+        }).join(',');
+        buffer.write('\n$cells');
+      }
+      _reportChunk(end, rows.length);
+    }
+    return buffer.toString();
+  }
+
+  Future<void> _reportChunk(int done, int total) async {
+    _setProgress(done, total, 'Preparing row $done of $total…');
+    if (done < total) await _yieldFrame();
+  }
+
+  String _csvCell(String value) => '"${value.replaceAll('"', '""')}"';
+
+  List<String> _splitCsvRow(String line) {
+    final cells = <String>[];
+    final buffer = StringBuffer();
+    var inQuotes = false;
+    for (var i = 0; i < line.length; i++) {
+      final char = line[i];
+      if (char == '"') {
+        if (inQuotes && i + 1 < line.length && line[i + 1] == '"') {
+          buffer.write('"');
+          i++;
+        } else {
+          inQuotes = !inQuotes;
+        }
+      } else if (char == ',' && !inQuotes) {
+        cells.add(buffer.toString().trim());
+        buffer.clear();
+      } else {
+        buffer.write(char);
+      }
+    }
+    cells.add(buffer.toString().trim());
+    return cells;
+  }
+
+  /// Columns of the target table, used by SQL imports without a column list.
+  List<String>? _tableColumns() {
+    final table = databaseEngine.getTable(
+      widget.dbName,
+      widget.schemaName,
+      widget.tableName,
+    );
+    final columns = table?.columns.map((column) => column.name).toList();
+    return columns == null || columns.isEmpty ? null : columns;
+  }
+
+  bool get _canEditTable =>
+      databaseEngine
+          .getTable(widget.dbName, widget.schemaName, widget.tableName)
+          ?.canEdit ??
+      false;
+
+  List<Map<String, dynamic>> _parseImport(String text) {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return const <Map<String, dynamic>>[];
+
+    if (_format == 'sql') {
+      return parseSqlInsertRows(trimmed, tableColumns: _tableColumns());
+    }
+
+    if (_format == 'json') {
+      final parsed = jsonDecode(trimmed);
+      final values = parsed is List ? parsed : <dynamic>[parsed];
+      return values
+          .whereType<Map>()
+          .map((value) => Map<String, dynamic>.from(value))
+          .toList();
+    }
+
+    final lines = trimmed
+        .split(RegExp(r'\r?\n'))
+        .where((line) => line.trim().isNotEmpty)
+        .toList();
+    if (lines.isEmpty) return const <Map<String, dynamic>>[];
+    final header = _splitCsvRow(lines.first);
+    return lines.skip(1).map((line) {
+      final cells = _splitCsvRow(line);
+      final values = <String, dynamic>{};
+      for (var i = 0; i < header.length; i++) {
+        if (header[i].isEmpty) continue;
+        values[header[i]] = i < cells.length ? cells[i] : '';
+      }
+      return values;
+    }).toList();
+  }
+
+  Future<void> _handleExport() async {
+    if (_isBusy) return;
+    await _beginWork('Preparing ${widget.rows.length} rows…');
+    try {
+      final content = await _buildExportContent();
+      _setIndeterminateProgress('Copying to clipboard…');
+      await _yieldFrame();
+      await Clipboard.setData(ClipboardData(text: content));
+      if (!mounted) return;
+      setState(() {
+        _exportPreview = content;
+        _statusText = 'Copied ${widget.rows.length} rows to clipboard.';
+        _statusIsError = false;
+      });
+    } catch (err) {
+      if (!mounted) return;
+      setState(() {
+        _statusText = 'Could not copy to clipboard: $err';
+        _statusIsError = true;
+      });
+    } finally {
+      _endWork();
+    }
+  }
+
+  Future<void> _handleDownload() async {
+    if (_isBusy) return;
+    await _beginWork('Preparing ${widget.rows.length} rows…');
+    try {
+      final content = await _buildExportContent();
+      final extension = _fileExtension(_format);
+      final suggestedName = '${widget.tableName}.$extension';
+
+      _setIndeterminateProgress('Waiting for save location…');
+      await _yieldFrame();
+      final location = await getSaveLocation(
+        suggestedName: suggestedName,
+        acceptedTypeGroups: [
+          XTypeGroup(label: _fileTypeLabel(_format), extensions: [extension]),
+        ],
+      );
+      if (!mounted || location == null) return;
+
+      _setIndeterminateProgress('Saving to ${location.path}…');
+      await _yieldFrame();
+      await File(location.path).writeAsString(content);
+      if (!mounted) return;
+      setState(() {
+        _exportPreview = content;
+        _statusText = 'Saved ${widget.rows.length} rows to ${location.path}';
+        _statusIsError = false;
+      });
+    } catch (err) {
+      if (!mounted) return;
+      setState(() {
+        _statusText = 'Could not save file: $err';
+        _statusIsError = true;
+      });
+    } finally {
+      _endWork();
+    }
+  }
+
+  Future<void> _pickFile() async {
+    if (_isPickingFile) return;
+    setState(() => _isPickingFile = true);
+    try {
+      const typeGroup = XTypeGroup(
+        label: 'JSON, CSV and SQL files',
+        extensions: ['json', 'csv', 'sql'],
+      );
+      final file = await openFile(acceptedTypeGroups: [typeGroup]);
+      if (!mounted) return;
+      if (file == null) {
+        setState(() => _isPickingFile = false);
+        return;
+      }
+
+      final content = await file.readAsString();
+      if (!mounted) return;
+      final lowerName = file.name.toLowerCase();
+      _format = lowerName.endsWith('.csv')
+          ? 'csv'
+          : (lowerName.endsWith('.sql') ? 'sql' : 'json');
+
+      int? rowCount;
+      String? parseError;
+      try {
+        rowCount = _parseImport(content).length;
+      } catch (err) {
+        parseError = err.toString();
+      }
+
+      setState(() {
+        _isPickingFile = false;
+        _fileName = file.name;
+        _fileRowCount = rowCount;
+        _importController.text = content;
+        if (parseError != null) {
+          _statusText = 'File loaded, but it could not be parsed: $parseError';
+          _statusIsError = true;
+        } else {
+          _statusText =
+              'Loaded "${file.name}" ($rowCount rows). Ready to import.';
+          _statusIsError = false;
+        }
+      });
+    } catch (err) {
+      if (!mounted) return;
+      setState(() {
+        _isPickingFile = false;
+        _statusText = 'Could not read file: $err';
+        _statusIsError = true;
+      });
+    }
+  }
+
+  Future<void> _handleImport() async {
+    if (_isImporting) return;
+    if (_importController.text.trim().isEmpty) {
+      setState(() {
+        _statusText = 'Please paste row values as ${_formatLabel(_format)}';
+        _statusIsError = true;
+      });
+      return;
+    }
+
+    final List<Map<String, dynamic>> values;
+    try {
+      values = _parseImport(_importController.text);
+    } on SqlImportParseException catch (err) {
+      setState(() {
+        _statusText = err.message;
+        _statusIsError = true;
+      });
+      return;
+    } catch (err) {
+      setState(() {
+        _statusText = 'Could not parse the $_format input: $err';
+        _statusIsError = true;
+      });
+      return;
+    }
+    if (values.isEmpty) {
+      setState(() {
+        _statusText = 'No rows were found in the input.';
+        _statusIsError = true;
+      });
+      return;
+    }
+
+    await _beginWork('Importing 0 of ${values.length} rows…');
+    try {
+      final result = await databaseEngine.importRows(
+        widget.dbName,
+        widget.schemaName,
+        widget.tableName,
+        values,
+        mode: _importMode,
+        conflict: _importConflict,
+        onProgress: (done, total) =>
+            _setProgress(done, total, 'Importing row $done of $total…'),
+      );
+      if (!mounted) return;
+      setState(() {
+        _statusText = 'Import finished: ${result.summary}.';
+        _statusIsError = false;
+      });
+
+      Future.delayed(const Duration(seconds: 1), () {
+        if (!mounted) return;
+        widget.onImportComplete();
+        widget.onClose();
+      });
+    } catch (err) {
+      if (!mounted) return;
+      setState(() {
+        _statusText = databaseEngine.lastError ?? 'Import error: $err';
+        _statusIsError = true;
+      });
+    } finally {
+      _endWork();
+    }
+  }
+
+  String _formatLabel(String format) => switch (format) {
+        'sql' => 'SQL INSERT statements',
+        'csv' => 'CSV',
+        _ => 'JSON',
+      };
+
+  String _fileExtension(String format) => switch (format) {
+        'sql' => 'sql',
+        'csv' => 'csv',
+        _ => 'json',
+      };
+
+  String _fileTypeLabel(String format) => switch (format) {
+        'sql' => 'SQL files',
+        'csv' => 'CSV files',
+        _ => 'JSON files',
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final isExport = widget.mode == ImportExportMode.export;
+    return CompassModalShell(
+      isOpen: widget.isOpen,
+      maxWidth: 512.0,
+      onBackdropTap: _isBusy ? null : widget.onClose,
+      children: [
+        CompassModalHeader(
+          title: isExport
+              ? (widget.exportTitle ?? 'Export Table "${widget.tableName}"')
+              : 'Import into "${widget.tableName}"',
+          subtitle: '${widget.dbName}.${widget.schemaName}',
+          iconSvg: isExport ? CompassSvgIcons.download : CompassSvgIcons.upload,
+          onClose: _isBusy ? null : widget.onClose,
+        ),
+        const SizedBox(height: 14.0),
+        ...isExport ? _buildExportBody() : _buildImportBody(),
+      ],
+    );
+  }
+
+  List<Widget> _buildExportBody() {
+    return [
+      const CompassFieldLabel(label: 'Select Export Format'),
+      _buildFormatCards(),
+      const SizedBox(height: 12.0),
+      Text(
+        'Will export the ${widget.rows.length} currently matched rows.',
+        style: CompassTypography.caption(color: _theme.textMuted),
+      ),
+      if (_format == 'sql' && widget.tableName == 'query_result') ...[
+        const SizedBox(height: 6.0),
+        Text(
+          'Query results use "query_result" as the table name — rename it '
+          'before running the script against your database.',
+          style: CompassTypography.caption(color: _theme.textMuted),
+        ),
+      ],
+      if (_exportPreview.isNotEmpty) ...[
+        const SizedBox(height: 10.0),
+        Container(
+          constraints: const BoxConstraints(maxHeight: 140.0),
+          padding: const EdgeInsets.all(10.0),
+          decoration: BoxDecoration(
+            color: _theme.bgInput,
+            borderRadius: BorderRadius.circular(8.0),
+            border: Border.all(color: _theme.border, width: 1.0),
+          ),
+          child: SingleChildScrollView(
+            child: Text(
+              _exportPreview,
+              style: CompassTypography.monoSmall(color: _theme.textSecondary),
+            ),
+          ),
+        ),
+      ],
+      if (_isBusy) ...[
+        const SizedBox(height: 10.0),
+        _buildProgressPanel(),
+      ],
+      if (_statusText != null) ...[
+        const SizedBox(height: 10.0),
+        _statusBanner(),
+      ],
+      LayoutBuilder(
+        builder: (context, constraints) {
+          // Three labelled buttons need ~500 px at normal metrics and more
+          // with the OS text scale, so fall back to the wrapping layout early.
+          if (constraints.maxWidth < 520.0) {
+            return _buildCompactExportFooter();
+          }
+          return CompassModalFooter(
+            children: [
+              CompassSecondaryButton(
+                label: 'Cancel',
+                onTap: _isBusy ? null : widget.onClose,
+              ),
+              CompassSecondaryButton(
+                label: 'Copy to Clipboard',
+                iconSvg: CompassSvgIcons.copy,
+                onTap: _isBusy ? null : _handleExport,
+              ),
+              CompassPrimaryButton(
+                label: _isExporting ? 'Working…' : 'Download',
+                iconSvg: CompassSvgIcons.download,
+                onTap: _isBusy ? null : _handleDownload,
+              ),
+            ],
+          );
+        },
+      ),
+    ];
+  }
+
+  Widget _buildCompactExportFooter() {
+    return Container(
+      padding: const EdgeInsets.only(top: 12.0),
+      margin: const EdgeInsets.only(top: 4.0),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: _theme.border, width: 1.0)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: CompassSecondaryButton(
+              label: 'Cancel',
+              onTap: _isBusy ? null : widget.onClose,
+            ),
+          ),
+          const SizedBox(width: 8.0),
+          Expanded(
+            child: CompassSecondaryButton(
+              label: 'Copy',
+              onTap: _isBusy ? null : _handleExport,
+            ),
+          ),
+          const SizedBox(width: 8.0),
+          Expanded(
+            child: CompassPrimaryButton(
+              label: _isExporting ? 'Working…' : 'Download',
+              onTap: _isBusy ? null : _handleDownload,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _buildImportBody() {
+    return [
+      const CompassFieldLabel(label: 'Select Import Format'),
+      _buildFormatCards(),
+      const SizedBox(height: 12.0),
+      _buildImportOptions(),
+      const SizedBox(height: 14.0),
+      const CompassFieldLabel(label: 'Upload File'),
+      _buildFilePicker(),
+      const SizedBox(height: 14.0),
+      CompassFieldLabel(label: 'or Paste ${_format.toUpperCase()} Data'),
+      CompassInput(
+        controller: _importController,
+        placeholder: switch (_format) {
+          'sql' => "INSERT INTO ${widget.tableName} (id, title)\n"
+              "VALUES ('1', 'Example');",
+          'csv' => 'id,title\n1,Example',
+          _ => '[ { "id": "1", "title": "Example" } ]',
+        },
+        maxLines: 8,
+        autoIndent: _format == 'json',
+        onChanged: (_) {
+          if (_statusText != null) setState(() => _statusText = null);
+        },
+      ),
+      if (_isBusy) ...[
+        const SizedBox(height: 10.0),
+        _buildProgressPanel(),
+      ],
+      if (_statusText != null) ...[
+        const SizedBox(height: 10.0),
+        _statusBanner(),
+      ],
+      CompassModalFooter(
+        children: [
+          CompassSecondaryButton(
+            label: 'Cancel',
+            onTap: _isBusy ? null : widget.onClose,
+          ),
+          CompassPrimaryButton(
+            label: _isImporting
+                ? 'Importing...'
+                : (_importMode == SqlImportMode.replace
+                    ? 'Replace & Import'
+                    : 'Import Rows'),
+            iconSvg: CompassSvgIcons.upload,
+            onTap: _isBusy ? null : _handleImport,
+          ),
+        ],
+      ),
+    ];
+  }
+
+  /// Append/replace + duplicate handling. Both are applied by the engine in
+  /// one transaction, so a failed import never leaves a half-cleared table.
+  Widget _buildImportOptions() {
+    final canEdit = _canEditTable;
+    return Container(
+      padding: const EdgeInsets.all(12.0),
+      decoration: BoxDecoration(
+        color: _theme.bgSubtle,
+        borderRadius: BorderRadius.circular(8.0),
+        border: Border.all(color: _theme.border, width: 1.0),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const CompassFieldLabel(label: 'Import Mode'),
+          Wrap(
+            spacing: 8.0,
+            runSpacing: 8.0,
+            children: [
+              _optionChip(
+                key: const Key('import-mode-append'),
+                label: 'Append to existing rows',
+                selected: _importMode == SqlImportMode.append,
+                onTap: () => setState(() => _importMode = SqlImportMode.append),
+              ),
+              _optionChip(
+                key: const Key('import-mode-replace'),
+                label: 'Replace all rows',
+                selected: _importMode == SqlImportMode.replace,
+                onTap: () {
+                  setState(() => _importMode = SqlImportMode.replace);
+                },
+              ),
+            ],
+          ),
+          if (_importMode == SqlImportMode.replace) ...[
+            const SizedBox(height: 8.0),
+            CompassErrorBanner(
+              message: 'Replace deletes every existing row in '
+                  '"${widget.tableName}" before importing the new data.',
+            ),
+          ],
+          if (!canEdit) ...[
+            const SizedBox(height: 8.0),
+            Text(
+              'This table has no primary key, so rows can only be appended '
+              'and duplicates cannot be resolved.',
+              style: CompassTypography.caption(color: _theme.textMuted),
+            ),
+          ] else ...[
+            const SizedBox(height: 12.0),
+            const CompassFieldLabel(
+              label: 'On Duplicate Primary Key',
+              hint: 'Which row to keep',
+            ),
+            Wrap(
+              spacing: 8.0,
+              runSpacing: 8.0,
+              children: [
+                _optionChip(
+                  key: const Key('import-conflict-first'),
+                  label: 'Keep first (existing row)',
+                  selected: _importConflict == SqlImportConflict.keepFirst,
+                  onTap: () => setState(
+                    () => _importConflict = SqlImportConflict.keepFirst,
+                  ),
+                ),
+                _optionChip(
+                  key: const Key('import-conflict-last'),
+                  label: 'Keep last (imported row)',
+                  selected: _importConflict == SqlImportConflict.keepLast,
+                  onTap: () => setState(
+                    () => _importConflict = SqlImportConflict.keepLast,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _optionChip({
+    required Key key,
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      key: key,
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0),
+        decoration: BoxDecoration(
+          color: selected ? _theme.greenBadgeBg : _theme.bgPanel,
+          borderRadius: BorderRadius.circular(4.0),
+          border: Border.all(
+            color: selected ? _theme.accent : _theme.border,
+            width: 1.0,
+          ),
+        ),
+        child: Text(
+          label,
+          style: CompassTypography.caption(
+            color: selected ? _theme.accent : _theme.textSecondary,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFormatCards() {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final jsonCard = _formatCard(
+          id: 'json',
+          title: 'JSON',
+          description: 'Full row values, including nested maps and lists',
+        );
+        final csvCard = _formatCard(
+          id: 'csv',
+          title: 'CSV',
+          description: 'Spreadsheet comma-separated columns',
+        );
+        final cards = <Widget>[
+          jsonCard,
+          csvCard,
+          _formatCard(
+            id: 'sql',
+            title: 'SQL',
+            description: widget.mode == ImportExportMode.export
+                ? 'INSERT statements you can run in any SQL client'
+                : 'INSERT statements from a .sql dump or file',
+          ),
+        ];
+        if (constraints.maxWidth < 520.0) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < cards.length; i++) ...[
+                if (i > 0) const SizedBox(height: 10.0),
+                cards[i],
+              ],
+            ],
+          );
+        }
+        return Row(
+          children: [
+            for (var i = 0; i < cards.length; i++) ...[
+              if (i > 0) const SizedBox(width: 10.0),
+              Expanded(child: cards[i]),
+            ],
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildFilePicker() {
+    final hasFile = _fileName != null;
+    final subtitle = hasFile
+        ? (_fileRowCount != null
+            ? '$_fileRowCount rows ready'
+            : 'Selected file')
+        : 'Choose a .json, .csv or .sql file exported from Rusa SQL';
+
+    return Container(
+      padding: const EdgeInsets.all(12.0),
+      decoration: BoxDecoration(
+        color: hasFile ? _theme.greenBadgeBg : _theme.bgInput,
+        borderRadius: BorderRadius.circular(8.0),
+        border: Border.all(
+          color: hasFile ? _theme.accent : _theme.border,
+          width: 1.0,
+        ),
+      ),
+      child: Row(
+        children: [
+          CompassSvg(
+            svgString: hasFile ? CompassSvgIcons.file : CompassSvgIcons.upload,
+            size: 18.0,
+            color: hasFile ? _theme.accent : _theme.textMuted,
+          ),
+          const SizedBox(width: 10.0),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  hasFile ? _fileName! : 'No file selected',
+                  style: CompassTypography.bodyMedium(
+                    color: hasFile ? _theme.textPrimary : _theme.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 2.0),
+                Text(
+                  subtitle,
+                  style: CompassTypography.caption(color: _theme.textMuted),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8.0),
+          CompassSecondaryButton(
+            label: _isPickingFile
+                ? 'Opening…'
+                : (hasFile ? 'Change File' : 'Choose File'),
+            onTap: _isPickingFile ? null : _pickFile,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _formatCard({
+    required String id,
+    required String title,
+    required String description,
+  }) {
+    final selected = _format == id;
+    return GestureDetector(
+      onTap: () => setState(() {
+        _format = id;
+        _exportPreview = '';
+        _statusText = null;
+      }),
+      child: Container(
+        padding: const EdgeInsets.all(12.0),
+        decoration: BoxDecoration(
+          color: selected ? _theme.greenBadgeBg : _theme.bgInput,
+          borderRadius: BorderRadius.circular(8.0),
+          border: Border.all(
+            color: selected ? _theme.accent : _theme.border,
+            width: 1.0,
+          ),
+        ),
+        child: Row(
+          children: [
+            CompassSvg(
+              svgString: CompassSvgIcons.code,
+              size: 15.0,
+              color: _theme.accent,
+            ),
+            const SizedBox(width: 8.0),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: CompassTypography.header(color: _theme.textPrimary),
+                  ),
+                  Text(
+                    description,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: CompassTypography.caption(color: _theme.textMuted),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildProgressPanel() {
+    final value = _progress;
+    return Container(
+      key: const Key('import-export-progress'),
+      padding: const EdgeInsets.all(10.0),
+      decoration: BoxDecoration(
+        color: _theme.bgSubtle,
+        borderRadius: BorderRadius.circular(8.0),
+        border: Border.all(color: _theme.border, width: 1.0),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _progressLabel ?? 'Working…',
+                  style: CompassTypography.caption(color: _theme.textSecondary),
+                ),
+              ),
+              if (value != null) ...[
+                const SizedBox(width: 8.0),
+                Text(
+                  '${(value * 100).round()}%',
+                  style: CompassTypography.monoSmall(color: _theme.accent),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 8.0),
+          CompassProgressBar(
+            value: value,
+            color: _theme.accent,
+            trackColor: _theme.bgInput,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _statusBanner() {
+    final color = _statusIsError ? CompassColors.errorRed : _theme.accent;
+    final bg = _statusIsError ? CompassColors.errorRedBg : _theme.greenBadgeBg;
+    final border =
+        _statusIsError ? CompassColors.errorRedBorder : _theme.greenBadgeBorder;
+    return Container(
+      padding: const EdgeInsets.all(10.0),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(8.0),
+        border: Border.all(color: border, width: 1.0),
+      ),
+      child: Row(
+        children: [
+          CompassSvg(
+            svgString: _statusIsError
+                ? CompassSvgIcons.activity
+                : CompassSvgIcons.check,
+            size: 13.0,
+            color: color,
+          ),
+          const SizedBox(width: 8.0),
+          Expanded(
+            child: Text(_statusText!,
+                style: CompassTypography.caption(color: color)),
+          ),
+        ],
+      ),
+    );
+  }
+}
