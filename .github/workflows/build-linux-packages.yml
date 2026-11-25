@@ -12,7 +12,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: "linux-pages"
+  group: "rusasql-linux-pages"
   cancel-in-progress: false
 
 jobs:
@@ -73,43 +73,42 @@ jobs:
           fi
 
           ARCH="${{ matrix.target_arch }}"
-          PKG_DIR="build/debian/rusa-community_${VERSION}_${ARCH}"
+          PKG_DIR="build/debian/rusasql_${VERSION}_${ARCH}"
 
           mkdir -p "${PKG_DIR}/DEBIAN"
-          mkdir -p "${PKG_DIR}/usr/lib/rusa-community"
+          mkdir -p "${PKG_DIR}/usr/lib/rusasql"
           mkdir -p "${PKG_DIR}/usr/bin"
           mkdir -p "${PKG_DIR}/usr/share/applications"
           mkdir -p "${PKG_DIR}/usr/share/icons/hicolor/256x256/apps"
 
           BUILD_BUNDLE=$(find build/linux -type d -name "bundle" | head -n 1)
-          cp -r ${BUILD_BUNDLE}/* "${PKG_DIR}/usr/lib/rusa-community/"
+          cp -r ${BUILD_BUNDLE}/* "${PKG_DIR}/usr/lib/rusasql/"
 
-          # The Flutter bundle's executable is `rusa`. Link both command names
-          # to the real target so the desktop entry and CLI both work.
-          ln -s /usr/lib/rusa-community/rusa "${PKG_DIR}/usr/bin/rusa"
-          ln -s /usr/lib/rusa-community/rusa "${PKG_DIR}/usr/bin/rusa-community"
+          # The Flutter bundle's executable is `rusasql`; expose it on PATH for
+          # the desktop entry and the terminal command.
+          ln -s /usr/lib/rusasql/rusasql "${PKG_DIR}/usr/bin/rusasql"
 
           if [ -f "assets/icon/icon.png" ]; then
-            cp assets/icon/icon.png "${PKG_DIR}/usr/share/icons/hicolor/256x256/apps/rusa-community.png"
+            cp assets/icon/icon.png "${PKG_DIR}/usr/share/icons/hicolor/256x256/apps/rusasql.png"
           fi
 
-          cat <<EOF > "${PKG_DIR}/usr/share/applications/rusa-community.desktop"
+          cat <<EOF > "${PKG_DIR}/usr/share/applications/rusasql.desktop"
           [Desktop Entry]
-          Name=Rusa Community
-          Comment=MongoDB GUI Client Community Edition
-          Exec=/usr/bin/rusa %U
-          Icon=rusa-community
+          Name=Rusa SQL
+          Comment=SQL GUI Client Community Edition
+          Exec=/usr/bin/rusasql %U
+          Icon=rusasql
           Terminal=false
           Type=Application
           Categories=Development;Database;
           EOF
 
           cat <<EOF > "${PKG_DIR}/DEBIAN/control"
-          Package: rusa-community
+          Package: rusasql
           Version: ${VERSION}
           Architecture: ${ARCH}
           Maintainer: Kodebineri <kodebineri@gmail.com>
-          Description: Rusa Community MongoDB GUI Client (${ARCH})
+          Description: Rusa SQL database client (${ARCH})
           Section: utils
           Priority: optional
           Homepage: https://github.com/${{ github.repository }}
@@ -188,30 +187,29 @@ jobs:
           fi
 
           ARCH="${{ matrix.target_arch }}"
-          PKG_NAME="rusa-community"
+          PKG_NAME="rusasql"
           PKG_DIR="build/pacman/pkg_root"
 
-          mkdir -p "${PKG_DIR}/usr/lib/rusa-community"
+          mkdir -p "${PKG_DIR}/usr/lib/rusasql"
           mkdir -p "${PKG_DIR}/usr/bin"
           mkdir -p "${PKG_DIR}/usr/share/applications"
           mkdir -p "${PKG_DIR}/usr/share/icons/hicolor/256x256/apps"
 
           BUILD_BUNDLE=$(find build/linux -type d -name "bundle" | head -n 1)
-          cp -r ${BUILD_BUNDLE}/* "${PKG_DIR}/usr/lib/rusa-community/"
+          cp -r ${BUILD_BUNDLE}/* "${PKG_DIR}/usr/lib/rusasql/"
 
-          ln -s /usr/lib/rusa-community/rusa "${PKG_DIR}/usr/bin/rusa"
-          ln -s /usr/lib/rusa-community/rusa "${PKG_DIR}/usr/bin/rusa-community"
+          ln -s /usr/lib/rusasql/rusasql "${PKG_DIR}/usr/bin/rusasql"
 
           if [ -f "assets/icon/icon.png" ]; then
-            cp assets/icon/icon.png "${PKG_DIR}/usr/share/icons/hicolor/256x256/apps/rusa-community.png"
+            cp assets/icon/icon.png "${PKG_DIR}/usr/share/icons/hicolor/256x256/apps/rusasql.png"
           fi
 
-          cat <<EOF > "${PKG_DIR}/usr/share/applications/rusa-community.desktop"
+          cat <<EOF > "${PKG_DIR}/usr/share/applications/rusasql.desktop"
           [Desktop Entry]
-          Name=Rusa Community
-          Comment=MongoDB GUI Client Community Edition
-          Exec=/usr/bin/rusa %U
-          Icon=rusa-community
+          Name=Rusa SQL
+          Comment=SQL GUI Client Community Edition
+          Exec=/usr/bin/rusasql %U
+          Icon=rusasql
           Terminal=false
           Type=Application
           Categories=Development;Database;
@@ -220,8 +218,8 @@ jobs:
           cat <<EOF > "${PKG_DIR}/.PKGINFO"
           pkgname = ${PKG_NAME}
           pkgver = ${PKG_VERSION}-${PKG_RELEASE}
-          pkgdesc = Rusa Community MongoDB GUI Client (${ARCH})
-          url = https://rusa.deveditortools.com
+          pkgdesc = Rusa SQL database client (${ARCH})
+          url = https://github.com/kodebineri/rusasql
           builddate = $(date +%s)
           packager = Kodebineri <kodebineri@gmail.com>
           size = $(du -sb "${PKG_DIR}" | cut -f1)
@@ -335,64 +333,62 @@ jobs:
             mkdir -p "${RPM_TOPDIR}/"{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
             BUILD_BUNDLE=$(find build/linux -type d -name "bundle" | head -n 1)
 
-            cat <<EOF > ${RPM_TOPDIR}/SPECS/rusa-community.spec
+            cat <<EOF > ${RPM_TOPDIR}/SPECS/rusasql.spec
             %define QA_RPATHS 0x0006
             %global __brp_check_rpaths %{nil}
 
-            Name:           rusa-community
+            Name:           rusasql
             Version:        ${RPM_VERSION}
             Release:        ${RPM_RELEASE}
-            Summary:        Rusa Community MongoDB GUI Client (${RPM_ARCH})
+            Summary:        Rusa SQL database client (${RPM_ARCH})
             License:        GPL-3.0
             URL:            https://github.com/${{ github.repository }}
             AutoReqProv:    no
             Requires:       glibc, libstdc++, gtk3, libsecret
 
             %description
-            Rusa Community Edition GUI client built for Linux (${RPM_ARCH}).
+            Rusa SQL database client built for Linux (${RPM_ARCH}).
 
             %prep
 
             %build
 
             %install
-            mkdir -p %{buildroot}/usr/lib/rusa-community
+            mkdir -p %{buildroot}/usr/lib/rusasql
             mkdir -p %{buildroot}/usr/bin
             mkdir -p %{buildroot}/usr/share/applications
             mkdir -p %{buildroot}/usr/share/icons/hicolor/256x256/apps
 
-            cp -r /workspace/${BUILD_BUNDLE}/* %{buildroot}/usr/lib/rusa-community/
-            ln -s /usr/lib/rusa-community/rusa %{buildroot}/usr/bin/rusa
-            ln -s /usr/lib/rusa-community/rusa %{buildroot}/usr/bin/rusa-community
+            cp -r /workspace/${BUILD_BUNDLE}/* %{buildroot}/usr/lib/rusasql/
+            ln -s /usr/lib/rusasql/rusasql %{buildroot}/usr/bin/rusasql
 
             if [ -f "/workspace/assets/icon/icon.png" ]; then
-              cp /workspace/assets/icon/icon.png %{buildroot}/usr/share/icons/hicolor/256x256/apps/rusa-community.png
+              cp /workspace/assets/icon/icon.png %{buildroot}/usr/share/icons/hicolor/256x256/apps/rusasql.png
             fi
 
-            cat <<DESK > %{buildroot}/usr/share/applications/rusa-community.desktop
+            cat <<DESK > %{buildroot}/usr/share/applications/rusasql.desktop
             [Desktop Entry]
-            Name=Rusa Community
-            Comment=MongoDB GUI Client Community Edition
-            Exec=/usr/bin/rusa %U
-            Icon=rusa-community
+            Name=Rusa SQL
+            Comment=SQL GUI Client Community Edition
+            Exec=/usr/bin/rusasql %U
+            Icon=rusasql
             Terminal=false
             Type=Application
             Categories=Development;Database;
             DESK
 
             %files
-            /usr/lib/rusa-community
-            /usr/bin/rusa
-            /usr/bin/rusa-community
-            /usr/share/applications/rusa-community.desktop
-            /usr/share/icons/hicolor/256x256/apps/rusa-community.png
+            /usr/lib/rusasql
+            /usr/bin/rusasql
+            /usr/share/applications/rusasql.desktop
+            /usr/share/icons/hicolor/256x256/apps/rusasql.png
 
             %changelog
             * Tue Nov 10 2026 Maintainer <kodebineri@gmail.com> - ${RPM_VERSION}-${RPM_RELEASE}
             - Release ${RPM_VERSION}-${RPM_RELEASE}
             EOF
 
-            rpmbuild --define "_topdir ${RPM_TOPDIR}" --target ${RPM_ARCH} -bb ${RPM_TOPDIR}/SPECS/rusa-community.spec
+            rpmbuild --define "_topdir ${RPM_TOPDIR}" --target ${RPM_ARCH} -bb ${RPM_TOPDIR}/SPECS/rusasql.spec
 
             mkdir -p dist
             BUILT_RPM=$(find ${RPM_TOPDIR}/RPMS -type f -name "*.rpm" | head -n 1)
@@ -482,9 +478,9 @@ jobs:
             exit 1
           fi
 
-          aptly repo create -distribution=stable -component=main -architectures="amd64,arm64" rusa-repo
-          find artifacts/deb-package-* -name '*.deb' -print0 | xargs -0 -r aptly repo add rusa-repo
-          aptly publish repo -batch -architectures="amd64,arm64" rusa-repo
+          aptly repo create -distribution=stable -component=main -architectures="amd64,arm64" rusasql-repo
+          find artifacts/deb-package-* -name '*.deb' -print0 | xargs -0 -r aptly repo add rusasql-repo
+          aptly publish repo -batch -architectures="amd64,arm64" rusasql-repo
           cp -r ~/.aptly/public/* public/apt/
           gpg --armor --export "$KEY_ID" > public/apt/KEY.gpg
 
@@ -507,7 +503,7 @@ jobs:
                   gpg --batch --yes --detach-sign -u "$KEY_ID" "$pkg"
                 fi
               done
-              repo-add --sign --key "$KEY_ID" --verify rusa.db.tar.gz *.pkg.tar.zst
+              repo-add --sign --key "$KEY_ID" --verify rusasql.db.tar.gz *.pkg.tar.zst
               cd - > /dev/null
             fi
           }
@@ -531,7 +527,7 @@ jobs:
             createrepo_c public/rpm
 
             echo "${{ secrets.GPG_PRIVATE_KEY }}" | gpg --batch --import
-            gpg --armor --export > public/rpm/RPM-GPG-KEY-rusa-community
+            gpg --armor --export > public/rpm/RPM-GPG-KEY-rusasql
 
             GPG_PASS="${{ secrets.GPG_PASSPHRASE }}"
             if [ -n "$GPG_PASS" ]; then
@@ -540,14 +536,14 @@ jobs:
               gpg --batch --detach-sign --armor --yes public/rpm/repodata/repomd.xml
             fi
 
-            cat <<EOF > public/rpm/rusa-community.repo
-            [rusa-community]
-            name=Rusa Community Official Repository
+            cat <<EOF > public/rpm/rusasql.repo
+            [rusasql]
+            name=Rusa SQL Official Repository
             baseurl=https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/rpm/
             enabled=1
             gpgcheck=1
             repo_gpgcheck=1
-            gpgkey=https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/rpm/RPM-GPG-KEY-rusa-community
+            gpgkey=https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/rpm/RPM-GPG-KEY-rusasql
             EOF
 
       - name: Build Landing Page and Shared Key
@@ -561,11 +557,11 @@ jobs:
           <html lang="en">
           <head>
             <meta charset="utf-8">
-            <title>Rusa Linux packages</title>
+            <title>Rusa SQL Linux packages</title>
             <meta name="viewport" content="width=device-width, initial-scale=1">
           </head>
           <body style="font-family: system-ui, sans-serif; max-width: 760px; margin: 3rem auto; line-height: 1.6">
-            <h1>Rusa Linux packages</h1>
+            <h1>Rusa SQL Linux packages</h1>
             <p>Choose your distribution:</p>
             <ul>
               <li><a href="apt/">Debian / Ubuntu (APT)</a></li>

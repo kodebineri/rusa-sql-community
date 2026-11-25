@@ -248,6 +248,7 @@ class _ConnectionModalState extends State<ConnectionModal> {
   static String _defaultNameFor(SqlDialect dialect) => switch (dialect) {
         SqlDialect.postgres => 'Local PostgreSQL',
         SqlDialect.mysql => 'Local MySQL / MariaDB',
+        SqlDialect.sqlServer => 'Local SQL Server',
       };
 
   void _selectDialect(SqlDialect dialect) {
@@ -261,8 +262,7 @@ class _ConnectionModalState extends State<ConnectionModal> {
       if (!keepName) _nameController.text = _defaultNameFor(dialect);
       _hostController.text = 'localhost';
       _portController.text = '${dialect.defaultPort}';
-      _databaseController.text =
-          dialect == SqlDialect.postgres ? 'postgres' : '';
+      _databaseController.text = dialect.defaultDatabase;
       _sslMode = 'require';
       _uriController.text = _composeUri();
       _connectError = null;
@@ -616,7 +616,7 @@ class _ConnectionModalState extends State<ConnectionModal> {
                       ),
                       const SizedBox(height: 2.0),
                       Text(
-                        'PostgreSQL and MySQL / MariaDB over a standard connection URI',
+                        'PostgreSQL, MySQL / MariaDB and SQL Server over a connection URI',
                         style: CompassTypography.caption(
                           color: _theme.textMuted,
                         ),
@@ -652,6 +652,15 @@ class _ConnectionModalState extends State<ConnectionModal> {
               _dialectChip(dialect.label, dialect),
           ],
         ),
+        if (_dialect == SqlDialect.sqlServer) ...[
+          const SizedBox(height: 8.0),
+          Text(
+            'SQL Server authentication is used. Enter a SQL Server username '
+            'and password under Advanced Connection Options; Windows '
+            'integrated authentication is not supported.',
+            style: CompassTypography.caption(color: _theme.textMuted),
+          ),
+        ],
       ],
     );
   }
@@ -704,9 +713,11 @@ class _ConnectionModalState extends State<ConnectionModal> {
               child: CompassInput(
                 controller: _uriController,
                 onChanged: _onUriChanged,
-                placeholder: _dialect == SqlDialect.postgres
-                    ? 'postgresql://localhost:5432/postgres'
-                    : 'mysql://localhost:3306',
+                placeholder: switch (_dialect) {
+                  SqlDialect.postgres => 'postgresql://localhost:5432/postgres',
+                  SqlDialect.mysql => 'mysql://localhost:3306',
+                  SqlDialect.sqlServer => 'sqlserver://localhost:1433/master',
+                },
                 suffix: _buildUriCopyButton(),
               ),
             ),
@@ -887,15 +898,20 @@ class _ConnectionModalState extends State<ConnectionModal> {
                   ],
                 ),
                 const SizedBox(height: 12.0),
-                const CompassFieldLabel(
+                CompassFieldLabel(
                   label: 'Database',
-                  hint: 'Optional for MySQL / MariaDB',
+                  hint: switch (_dialect) {
+                    SqlDialect.mysql => 'Optional for MySQL / MariaDB',
+                    SqlDialect.sqlServer => 'Defaults to master',
+                    SqlDialect.postgres => 'Defaults to postgres',
+                  },
                 ),
                 CompassInput(
                   controller: _databaseController,
                   mono: false,
-                  placeholder:
-                      _dialect == SqlDialect.postgres ? 'postgres' : 'Optional',
+                  placeholder: _dialect.defaultDatabase.isEmpty
+                      ? 'Optional'
+                      : _dialect.defaultDatabase,
                 ),
                 const SizedBox(height: 12.0),
                 Row(
@@ -905,14 +921,18 @@ class _ConnectionModalState extends State<ConnectionModal> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          const CompassFieldLabel(
+                          CompassFieldLabel(
                             label: 'Username',
-                            hint: 'Optional',
+                            hint: _dialect == SqlDialect.sqlServer
+                                ? 'Required for SQL Server'
+                                : 'Optional',
                           ),
                           CompassInput(
                             controller: _usernameController,
                             mono: false,
-                            placeholder: 'Optional',
+                            placeholder: _dialect == SqlDialect.sqlServer
+                                ? 'sa'
+                                : 'Optional',
                           ),
                         ],
                       ),
@@ -922,15 +942,19 @@ class _ConnectionModalState extends State<ConnectionModal> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          const CompassFieldLabel(
+                          CompassFieldLabel(
                             label: 'Password',
-                            hint: 'Optional',
+                            hint: _dialect == SqlDialect.sqlServer
+                                ? 'Required for SQL Server'
+                                : 'Optional',
                           ),
                           CompassInput(
                             controller: _passwordController,
                             mono: false,
                             obscureText: true,
-                            placeholder: 'Optional',
+                            placeholder: _dialect == SqlDialect.sqlServer
+                                ? 'Required'
+                                : 'Optional',
                           ),
                         ],
                       ),
@@ -950,9 +974,13 @@ class _ConnectionModalState extends State<ConnectionModal> {
                         ? 'SSL is disabled. Credentials and queries will travel '
                             'over the network unencrypted. Use require unless '
                             'the server is on a trusted private network.'
-                        : 'Prefer allows an unencrypted fallback when the '
-                            'server refuses TLS. Use require to protect '
-                            'credentials and queries in transit.',
+                        : _dialect == SqlDialect.sqlServer
+                            ? 'Prefer encrypts the connection but accepts a '
+                                'self-signed server certificate. Use require to '
+                                'validate the certificate.'
+                            : 'Prefer allows an unencrypted fallback when the '
+                                'server refuses TLS. Use require to protect '
+                                'credentials and queries in transit.',
                   ),
                 ],
               ],
@@ -988,7 +1016,7 @@ class _ConnectionModalState extends State<ConnectionModal> {
   }
 
   /// SSH jump-host settings, stored beside the SQL URI (an SSH tunnel is not
-  /// part of a PostgreSQL/MySQL connection string).
+  /// part of a PostgreSQL/MySQL/SQL Server connection string).
   Widget _buildSshSection() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

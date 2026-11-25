@@ -92,6 +92,32 @@ class _ColumnModalState extends State<ColumnModal> {
     'BLOB',
   ];
 
+  static const List<String> _sqlServerTypes = <String>[
+    'NVARCHAR(255)',
+    'NVARCHAR(50)',
+    'VARCHAR(255)',
+    'VARCHAR(50)',
+    'NCHAR(10)',
+    'CHAR(10)',
+    'TEXT',
+    'INT',
+    'BIGINT',
+    'SMALLINT',
+    'TINYINT',
+    'DECIMAL(10,2)',
+    'MONEY',
+    'FLOAT',
+    'REAL',
+    'BIT',
+    'DATE',
+    'TIME',
+    'DATETIME2',
+    'DATETIMEOFFSET',
+    'UNIQUEIDENTIFIER',
+    'XML',
+    'VARBINARY(MAX)',
+  ];
+
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _defaultController = TextEditingController();
   final TextEditingController _commentController = TextEditingController();
@@ -102,10 +128,16 @@ class _ColumnModalState extends State<ColumnModal> {
 
   CompassTheme get _theme => CompassTheme.of(context);
 
+  String get _defaultType => widget.dialect == SqlDialect.sqlServer
+      ? 'NVARCHAR(255)'
+      : 'TEXT';
+
   List<String> get _typeOptions {
-    final options = widget.dialect == SqlDialect.postgres
-        ? _postgresTypes
-        : _mysqlTypes;
+    final options = switch (widget.dialect) {
+      SqlDialect.postgres => _postgresTypes,
+      SqlDialect.sqlServer => _sqlServerTypes,
+      SqlDialect.mysql => _mysqlTypes,
+    };
     final original = widget.original?.type.trim().toUpperCase();
     if (original != null &&
         original.isNotEmpty &&
@@ -142,7 +174,7 @@ class _ColumnModalState extends State<ColumnModal> {
     final column = widget.original;
     _nameController.text = column?.name ?? '';
     final type = column?.type.trim().toUpperCase();
-    _type = type == null || type.isEmpty ? 'TEXT' : type;
+    _type = type == null || type.isEmpty ? _defaultType : type;
     _typeOpen = false;
     _defaultController.text = column?.defaultValue ?? '';
     _commentController.text = column?.comment ?? '';

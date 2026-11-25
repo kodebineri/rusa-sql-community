@@ -24,6 +24,25 @@ void main() {
     expect(rows[1]['note'], 'x');
   });
 
+  test('parses SQL Server N-prefixed strings and bracketed identifiers', () {
+    final rows = parseSqlInsertRows(
+      'INSERT INTO [dbo].[books] ([id], [title], [active]) VALUES '
+      "(N'b1', N'O''Brien', 1), (N'b2', N'Second', 0);",
+    );
+
+    expect(rows, hasLength(2));
+    expect(rows.first, <String, dynamic>{
+      'id': 'b1',
+      'title': "O'Brien",
+      'active': 1,
+    });
+    expect(rows[1], <String, dynamic>{
+      'id': 'b2',
+      'title': 'Second',
+      'active': 0,
+    });
+  });
+
   test('uses the table columns when INSERT omits the column list', () {
     final rows = parseSqlInsertRows(
       "insert into books values (1, 'a')",

@@ -1,6 +1,7 @@
 // Unit tests for the SQL INSERT serializer used by the Export dialog.
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rusa_sql/models/sql_models.dart';
 import 'package:rusa_sql/utils/sql_export.dart';
 import 'package:rusa_sql/utils/sql_import_parser.dart';
 
@@ -37,6 +38,33 @@ void main() {
       "VALUES ('b1', 'O''Brien', 2020, 4.5, TRUE, NULL, '{\"tag\":\"x\"}');\n"
       "INSERT INTO books (id, title, year, rating, active, note, meta) "
       "VALUES ('b2', 'Second', 2021, 3, FALSE, 'done', '[]');",
+    );
+  });
+
+  test('SQL Server export brackets identifiers and uses N-strings and 1/0', () {
+    final sql = buildSqlInsertStatements(
+      'books',
+      const ['id', 'Display Name', 'active'],
+      <Map<String, dynamic>>[
+        <String, dynamic>{
+          'id': "O'Brien",
+          'Display Name': 'Second',
+          'active': true,
+        },
+        <String, dynamic>{
+          'id': 'b2',
+          'active': false,
+        },
+      ],
+      dialect: SqlDialect.sqlServer,
+    );
+
+    expect(
+      sql,
+      "INSERT INTO [books] ([id], [Display Name], [active]) "
+      "VALUES (N'O''Brien', N'Second', 1);\n"
+      "INSERT INTO [books] ([id], [Display Name], [active]) "
+      "VALUES (N'b2', NULL, 0);",
     );
   });
 

@@ -1,21 +1,22 @@
 # Rusa SQL
 
-**Rusa SQL — a SQL database client for PostgreSQL and MySQL/MariaDB, on desktop and mobile.**
+**Rusa SQL — a SQL database client for PostgreSQL, MySQL/MariaDB and SQL Server, on desktop and mobile.**
 
-[![Linux packages](https://github.com/kodebineri/rusa-community/actions/workflows/build-linux-packages.yml/badge.svg)](https://github.com/kodebineri/rusa-community/actions/workflows/build-linux-packages.yml)
-[![Windows build](https://github.com/kodebineri/rusa-community/actions/workflows/build-windows.yml/badge.svg)](https://github.com/kodebineri/rusa-community/actions/workflows/build-windows.yml)
+[![Linux packages](https://github.com/kodebineri/rusasql/actions/workflows/build-linux-packages.yml/badge.svg)](https://github.com/kodebineri/rusasql/actions/workflows/build-linux-packages.yml)
+[![Windows build](https://github.com/kodebineri/rusasql/actions/workflows/build-windows.yml/badge.svg)](https://github.com/kodebineri/rusasql/actions/workflows/build-windows.yml)
 [![Google Play](https://img.shields.io/badge/Google_Play-Rusa_SQL-3DDC84?logo=googleplay&logoColor=white)][play]
 
-Rusa SQL is an independent, open-source GUI client for PostgreSQL and MySQL/MariaDB,
-built with [Flutter](https://flutter.dev). Browse and edit rows, run raw SQL
-queries, analyse schemas, manage indexes, and run SQL in dedicated tabs — from
-a Linux, Windows or macOS desktop, an Android phone, or a tablet.
+Rusa SQL is an independent, open-source GUI client for PostgreSQL, MySQL/MariaDB
+and Microsoft SQL Server, built with [Flutter](https://flutter.dev). Browse and
+edit rows, run raw SQL queries, analyse schemas, manage indexes, and run SQL in
+dedicated tabs — from a Linux, Windows or macOS desktop, an Android phone, or a
+tablet.
 
 Out of the box, Rusa SQL runs fully offline against a built-in local SQL engine
 seeded with sample tables, so you can explore every feature without a server.
-When you are ready for live data, connect with a standard
-`postgresql://` or `mysql://` URI — self-hosted PostgreSQL servers and MySQL or
-MariaDB servers are all supported.
+When you are ready for live data, connect with a standard `postgresql://`,
+`mysql://` or `sqlserver://` URI — self-hosted PostgreSQL servers, MySQL or
+MariaDB servers, and SQL Server instances are all supported.
 
 **Private by design:** no account, no ads, no analytics, no telemetry. Saved
 connection profiles are kept in your device's encrypted platform storage
@@ -29,7 +30,7 @@ Rusa SQL is free software under the **GPL-3.0** licence.
 
 ## Contents
 
-- [About Rusa SQL](#about-rusa-sql) — features and platform support
+- [About Rusa SQL](#about-rusasql) — features and platform support
 - [Installing](#installing) — Linux (APT / pacman / DNF), Windows, Android, iOS, macOS, and from source
 - [Verifying packages](#verifying-packages) — the repository signing key
 - [Documentation](#documentation)
@@ -41,8 +42,10 @@ Rusa SQL is free software under the **GPL-3.0** licence.
 
 **Connect**
 
-- `postgresql://` and `mysql://` connection strings
-- Self-hosted PostgreSQL, MySQL, and MariaDB servers
+- `postgresql://`, `mysql://` and `sqlserver://` connection strings
+- Self-hosted PostgreSQL, MySQL, MariaDB and SQL Server servers
+- SQL Server uses SQL Server authentication (username and password); Windows
+  integrated authentication is not supported
 - SSH tunnel (jump host) support with password or private-key authentication
 - Save connection profiles in encrypted platform storage and reuse them after
   a restart
@@ -106,36 +109,35 @@ builds. Every release is also attached to the [releases page][releases] as
 plain `.deb`, `.pkg.tar.zst`, and `.rpm` files if you prefer one-off
 downloads.
 
-[releases]: https://github.com/kodebineri/rusa-community/releases/latest
+[releases]: https://github.com/kodebineri/rusasql/releases/latest
 [play]: https://play.google.com/store/apps/details?id=com.kodebineri.rusasql
 
 ## Installing
 
 All Linux packages are published to a single signed repository at
-<https://kodebineri.github.io/rusa-community/>, and install the package
-`rusa-community`. After installing, launch **Rusa Community** from your
-application menu, or run `rusa` in a terminal (the `rusa-community` command
-is also available).
+<https://kodebineri.github.io/rusasql/>, and install the package
+`rusasql`. After installing, launch **Rusa SQL** from your application
+menu, or run `rusasql` in a terminal.
 
 ### Debian, Ubuntu, Mint… (APT)
 
 ```bash
 # 1. Install the repository signing key
 sudo install -d -m 0755 /etc/apt/keyrings
-curl -fsSL https://kodebineri.github.io/rusa-community/KEY.gpg \
-  | sudo gpg --dearmor -o /etc/apt/keyrings/rusa-community.gpg
+curl -fsSL https://kodebineri.github.io/rusasql/KEY.gpg \
+  | sudo gpg --dearmor -o /etc/apt/keyrings/rusasql.gpg
 
 # 2. Add the repository
-echo "deb [signed-by=/etc/apt/keyrings/rusa-community.gpg] https://kodebineri.github.io/rusa-community/apt/ stable main" \
-  | sudo tee /etc/apt/sources.list.d/rusa-community.list
+echo "deb [signed-by=/etc/apt/keyrings/rusasql.gpg] https://kodebineri.github.io/rusasql/apt/ stable main" \
+  | sudo tee /etc/apt/sources.list.d/rusasql.list
 
 # 3. Install
 sudo apt update
-sudo apt install rusa-community
+sudo apt install rusasql
 ```
 
-> **Note for early adopters:** the very first `.deb` release (`v1.0.0-1`)
-> shipped a broken launcher symlink. If you have it installed, remove it
+> **Note for early adopters:** the first `rusa-community` release shipped a
+> broken launcher symlink. If you still have it installed, remove it
 > (`sudo apt remove rusa-community`) before following the steps above.
 
 ### Arch Linux (pacman)
@@ -144,22 +146,22 @@ sudo apt install rusa-community
 # 1. Add the repository to /etc/pacman.conf
 sudo tee -a /etc/pacman.conf <<'EOF'
 
-[rusa]
-Server = https://kodebineri.github.io/rusa-community/arch/$arch
+[rusasql]
+Server = https://kodebineri.github.io/rusasql/arch/$arch
 EOF
 
 # 2. Trust the signing key
-curl -fsSLO https://kodebineri.github.io/rusa-community/arch/KEY.gpg
+curl -fsSLO https://kodebineri.github.io/rusasql/arch/KEY.gpg
 sudo pacman-key --add KEY.gpg
 sudo pacman-key --lsign-key 278621A8B4A4EDFD
 rm KEY.gpg
 
 # 3. Install
-sudo pacman -Syu rusa-community
+sudo pacman -Syu rusasql
 ```
 
-The repository database is named `rusa.db`, so the `pacman.conf` section is
-`[rusa]` even though the package is `rusa-community`.
+The repository database is named `rusasql.db`, so the `pacman.conf` section is
+`[rusasql]`.
 
 To install without adding the repository, download the `.pkg.tar.zst` for
 your architecture from the [releases page][releases] and run
@@ -170,13 +172,13 @@ your architecture from the [releases page][releases] and run
 ```bash
 # Fedora 41+ / CentOS Stream 10
 sudo dnf config-manager addrepo \
-  --from-repofile=https://kodebineri.github.io/rusa-community/rpm/rusa-community.repo
+  --from-repofile=https://kodebineri.github.io/rusasql/rpm/rusasql.repo
 
 # Fedora 40 and older / RHEL 8–9
 sudo dnf config-manager --add-repo \
-  https://kodebineri.github.io/rusa-community/rpm/rusa-community.repo
+  https://kodebineri.github.io/rusasql/rpm/rusasql.repo
 
-sudo dnf install rusa-community
+sudo dnf install rusasql
 ```
 
 The `.repo` file enables both package and repository metadata signature
@@ -184,12 +186,12 @@ checks, so `dnf` verifies everything automatically.
 
 ### Windows
 
-1. Download `rusa-community_<version>_windows_x64.zip` (Intel/AMD) or
-   `rusa-community_<version>_windows_arm64.zip` (Snapdragon / Copilot+ PCs)
+1. Download `rusasql_<version>_windows_x64.zip` (Intel/AMD) or
+   `rusasql_<version>_windows_arm64.zip` (Snapdragon / Copilot+ PCs)
    from the [latest release][releases].
-2. Extract it anywhere (for example `C:\Tools\Rusa`) - Rusa SQL is fully
+2. Extract it anywhere (for example `C:\Tools\RusaSQL`) - Rusa SQL is fully
    portable: no installer, no admin rights, no registry entries.
-3. Run `rusa.exe`.
+3. Run `rusasql.exe`.
 
 ### Android
 
@@ -214,7 +216,7 @@ open ios/Runner.xcworkspace   # then pick your signing team and run
 
 ### macOS
 
-Rusa is not yet distributed as a signed `.app` or on the Mac App Store, but the
+Rusa SQL is not yet distributed as a signed `.app` or on the Mac App Store, but the
 macOS platform is part of the source tree. With a Mac running Xcode:
 
 ```bash
@@ -229,8 +231,8 @@ Requirements: the [Flutter SDK](https://docs.flutter.dev/get-started/install)
 Windows, Xcode on macOS, or the packages below on Linux).
 
 ```bash
-git clone https://github.com/kodebineri/rusa-community.git
-cd rusa-community
+git clone https://github.com/kodebineri/rusasql.git
+cd rusasql
 flutter pub get
 flutter run                 # first available device
 flutter run -d windows      # or: -d linux, -d macos, -d <android-device-id>
@@ -271,7 +273,7 @@ uid:         Rusa Community <kodebineri@gmail.com>
 ```
 
 The public key is available at
-<https://kodebineri.github.io/rusa-community/KEY.gpg>.
+<https://kodebineri.github.io/rusasql/KEY.gpg>.
 
 - **APT** — the `Release` files are signed; the key is installed by the
   `signed-by` step above.
@@ -284,7 +286,7 @@ The public key is available at
 | Document | Contents |
 | --- | --- |
 | [`docs/architecture.md`](docs/architecture.md) | App shell, state, navigation, modal orchestration |
-| [`docs/engine.md`](docs/engine.md) | SQL engine, models, connecting to PostgreSQL/MySQL |
+| [`docs/engine.md`](docs/engine.md) | SQL engine, models, connecting to PostgreSQL/MySQL/SQL Server |
 | [`docs/ui.md`](docs/ui.md) | Widgets, themes, icons |
 | [`docs/testing.md`](docs/testing.md) | Test suite and patterns |
 
@@ -293,13 +295,13 @@ The in-app end-user licence agreement ([`EULA.md`](EULA.md)) and privacy policy
 
 ## Licence and trademark
 
-Rusa is © Kodebineri Software and licensed under the
+Rusa SQL is © Kodebineri Software and licensed under the
 [GNU General Public License v3](LICENSE).
 
-Rusa is an independent, unofficial client. It is not affiliated with,
-endorsed by, or sponsored by the PostgreSQL or MySQL/MariaDB projects or their
-trademark owners. PostgreSQL and MySQL/MariaDB are named only to describe the
-servers Rusa can connect to. Rusa uses its own deer brand mark, not any
+Rusa SQL is an independent, unofficial client. It is not affiliated with,
+endorsed by, or sponsored by the PostgreSQL, MySQL/MariaDB or Microsoft SQL Server
+projects or their trademark owners. Those names are used only to describe the
+servers Rusa SQL can connect to. Rusa SQL uses its own deer brand mark, not any
 project's logo.
 
-Bugs and feedback: <https://github.com/kodebineri/rusa-community/issues>.
+Bugs and feedback: <https://github.com/kodebineri/rusasql/issues>.

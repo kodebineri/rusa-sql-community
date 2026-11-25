@@ -439,9 +439,9 @@ class _OnboardingModalState extends State<OnboardingModal> {
         ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 380.0),
           child: Text(
-            'Browse and query PostgreSQL or MySQL/MariaDB without leaving your '
-            'desktop: rows in table, JSON and tree views, raw SQL queries, '
-            'schema analysis, indexes and a built-in SQL prompt.',
+            'Browse and query PostgreSQL, MySQL/MariaDB or SQL Server without '
+            'leaving your desktop: rows in table, JSON and tree views, raw SQL '
+            'queries, schema analysis, indexes and a built-in SQL prompt.',
             textAlign: TextAlign.center,
             style: CompassTypography.bodyRegular(color: theme.textSecondary)
                 .copyWith(height: 1.6),
@@ -449,7 +449,7 @@ class _OnboardingModalState extends State<OnboardingModal> {
         ),
         const SizedBox(height: 20.0),
         Text(
-          'Independent of the PostgreSQL and MySQL/MariaDB projects.',
+          'Independent of the PostgreSQL, MySQL/MariaDB and SQL Server projects.',
           textAlign: TextAlign.center,
           style: CompassTypography.caption(color: theme.textMuted),
         ),
@@ -490,8 +490,8 @@ class _OnboardingModalState extends State<OnboardingModal> {
         const SizedBox(height: 16.0),
         _hint(
           theme,
-          'Point Rusa SQL at a PostgreSQL or MySQL/MariaDB server whenever you '
-          'like — the connection dialog opens when you finish, and you can '
+          'Point Rusa SQL at a PostgreSQL, MySQL/MariaDB or SQL Server whenever '
+          'you like — the connection dialog opens when you finish, and you can '
           'reopen it from the header.',
         ),
         const SizedBox(height: 8.0),

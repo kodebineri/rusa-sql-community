@@ -88,7 +88,7 @@ jobs:
         run: flutter build windows --release
 
       - name: Extract Version & Package Windows Release
-        shell: powershell
+        shell: pwsh
         run: |
           $rawTag = "${{ github.ref_type == 'tag' && github.ref_name || '' }}"
           $version = $rawTag -replace '^v', ''
@@ -98,7 +98,7 @@ jobs:
 
           $arch = "${{ matrix.arch }}"
           $releaseDir = "build\windows\$arch\runner\Release"
-          $exe = Join-Path $releaseDir "rusa.exe"
+          $exe = Join-Path $releaseDir "rusasql.exe"
           if (!(Test-Path $exe)) {
             throw "$exe not found - the build did not produce an $arch bundle."
           }
@@ -116,11 +116,11 @@ jobs:
           New-Item -ItemType Directory -Force -Path "dist" | Out-Null
 
           # 1. Zip Portable Release Bundle
-          $zipName = "dist\rusa-community_${version}_windows_${arch}.zip"
+          $zipName = "dist\rusasql_${version}_windows_${arch}.zip"
           Compress-Archive -Path "$releaseDir\*" -DestinationPath $zipName -Force
 
           # Write environment variable for release asset pattern
-          echo "APP_VERSION=$version" >> $env:GITHUB_ENV
+          Add-Content -Path $env:GITHUB_ENV -Value "APP_VERSION=$version" -Encoding utf8
 
       # Optional: Create NSIS Installer EXE if nsis is available/configured
       - name: Build NSIS Installer (Optional)
@@ -131,7 +131,7 @@ jobs:
             # Execute makensis if you have an installer.nsi script in your repo
             if (Test-Path "windows\installer.nsi") {
               makensis /DVERSION=$env:APP_VERSION windows\installer.nsi
-              Move-Item -Path "windows\rusa-community-setup.exe" -Destination "dist\rusa-community_${env:APP_VERSION}_windows_x64_setup.exe"
+              Move-Item -Path "windows\rusasql-setup.exe" -Destination "dist\rusasql_${env:APP_VERSION}_windows_x64_setup.exe"
             }
           }
 

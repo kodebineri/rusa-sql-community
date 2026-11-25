@@ -32,6 +32,9 @@ class ImportExportModal extends StatefulWidget {
   final List<SqlRow> rows;
   final VoidCallback onImportComplete;
 
+  /// Controls identifier quoting and literals in exported SQL.
+  final SqlDialect dialect;
+
   /// Optional title override, e.g. "Export Result" for a query result set.
   final String? exportTitle;
 
@@ -45,6 +48,7 @@ class ImportExportModal extends StatefulWidget {
     required this.tableName,
     required this.rows,
     required this.onImportComplete,
+    this.dialect = SqlDialect.postgres,
     this.exportTitle,
   });
 
@@ -183,6 +187,7 @@ class _ImportExportModalState extends State<ImportExportModal> {
             widget.tableName,
             columns,
             rows.sublist(start, end).map((row) => row.data),
+            dialect: widget.dialect,
           ),
         );
         if (end < rows.length) buffer.write('\n');
@@ -794,42 +799,36 @@ class _ImportExportModalState extends State<ImportExportModal> {
   Widget _buildFormatCards() {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final jsonCard = _formatCard(
-          id: 'json',
-          title: 'JSON',
-          description: 'Full row values, including nested maps and lists',
-        );
-        final csvCard = _formatCard(
-          id: 'csv',
-          title: 'CSV',
-          description: 'Spreadsheet comma-separated columns',
-        );
+        // The three formats stay side by side at every width. Narrow modals
+        // use compact icon-and-label cards so they fit without wrapping.
+        final compact = constraints.maxWidth < 520.0;
+        final gap = compact ? 6.0 : 10.0;
         final cards = <Widget>[
-          jsonCard,
-          csvCard,
+          _formatCard(
+            id: 'json',
+            title: 'JSON',
+            description: 'Full row values, including nested maps and lists',
+            compact: compact,
+          ),
+          _formatCard(
+            id: 'csv',
+            title: 'CSV',
+            description: 'Spreadsheet comma-separated columns',
+            compact: compact,
+          ),
           _formatCard(
             id: 'sql',
             title: 'SQL',
             description: widget.mode == ImportExportMode.export
                 ? 'INSERT statements you can run in any SQL client'
                 : 'INSERT statements from a .sql dump or file',
+            compact: compact,
           ),
         ];
-        if (constraints.maxWidth < 520.0) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (var i = 0; i < cards.length; i++) ...[
-                if (i > 0) const SizedBox(height: 10.0),
-                cards[i],
-              ],
-            ],
-          );
-        }
         return Row(
           children: [
             for (var i = 0; i < cards.length; i++) ...[
-              if (i > 0) const SizedBox(width: 10.0),
+              if (i > 0) SizedBox(width: gap),
               Expanded(child: cards[i]),
             ],
           ],
@@ -898,52 +897,79 @@ class _ImportExportModalState extends State<ImportExportModal> {
     required String id,
     required String title,
     required String description,
+    bool compact = false,
   }) {
     final selected = _format == id;
-    return GestureDetector(
-      onTap: () => setState(() {
-        _format = id;
-        _exportPreview = '';
-        _statusText = null;
-      }),
-      child: Container(
-        padding: const EdgeInsets.all(12.0),
-        decoration: BoxDecoration(
-          color: selected ? _theme.greenBadgeBg : _theme.bgInput,
-          borderRadius: BorderRadius.circular(8.0),
-          border: Border.all(
-            color: selected ? _theme.accent : _theme.border,
-            width: 1.0,
+    final icon = CompassSvg(
+      svgString: CompassSvgIcons.code,
+      size: 15.0,
+      color: _theme.accent,
+    );
+    return Semantics(
+      label: compact ? '$title: $description' : null,
+      child: GestureDetector(
+        onTap: () => setState(() {
+          _format = id;
+          _exportPreview = '';
+          _statusText = null;
+        }),
+        child: Container(
+          padding: EdgeInsets.all(compact ? 8.0 : 12.0),
+          decoration: BoxDecoration(
+            color: selected ? _theme.greenBadgeBg : _theme.bgInput,
+            borderRadius: BorderRadius.circular(8.0),
+            border: Border.all(
+              color: selected ? _theme.accent : _theme.border,
+              width: 1.0,
+            ),
           ),
-        ),
-        child: Row(
-          children: [
-            CompassSvg(
-              svgString: CompassSvgIcons.code,
-              size: 15.0,
-              color: _theme.accent,
-            ),
-            const SizedBox(width: 8.0),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: CompassTypography.header(color: _theme.textPrimary),
-                  ),
-                  Text(
-                    description,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: CompassTypography.caption(color: _theme.textMuted),
-                  ),
-                ],
-              ),
-            ),
-          ],
+          child: compact
+              ? Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    icon,
+                    const SizedBox(height: 6.0),
+                    Text(
+                      title,
+                      textAlign: TextAlign.center,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: CompassTypography.bodyMedium(
+                        color: _theme.textPrimary,
+                      ),
+                    ),
+                  ],
+                )
+              : Row(
+                  children: [
+                    icon,
+                    const SizedBox(width: 8.0),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: CompassTypography.header(
+                              color: _theme.textPrimary,
+                            ),
+                          ),
+                          Text(
+                            description,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: CompassTypography.caption(
+                              color: _theme.textMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
         ),
       ),
     );

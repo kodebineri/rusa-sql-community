@@ -77,6 +77,31 @@ void main() {
     );
   });
 
+  test('SQL Server DDL uses brackets and extended-property comments', () {
+    final ddl = buildTableDdl(
+      dialect: SqlDialect.sqlServer,
+      database: 'library',
+      table: table(),
+    );
+
+    expect(
+      ddl,
+      'CREATE TABLE [library].[books] (\n'
+      '  [id] TEXT NOT NULL,\n'
+      '  [title] VARCHAR(255) NOT NULL,\n'
+      '  [year] INTEGER DEFAULT 0,\n'
+      '  PRIMARY KEY ([id])\n'
+      ');\n\n'
+      "EXEC sys.sp_addextendedproperty @name=N'MS_Description', "
+      "@value=N'Primary key',"
+      "@level0type=N'SCHEMA',@level0name='library',"
+      "@level1type=N'TABLE',@level1name='books',"
+      "@level2type=N'COLUMN',@level2name='id';\n\n"
+      'CREATE UNIQUE INDEX [books_title_key] ON [library].[books] ([title]);\n'
+      'CREATE INDEX [books_year_idx] ON [library].[books] ([year]);',
+    );
+  });
+
   test('primary key falls back to column flags then the tracked key', () {
     final flagged = SqlTable(
       name: 't',
@@ -182,6 +207,32 @@ void main() {
         definition: 'SELECT title FROM books',
       ),
       'CREATE OR REPLACE VIEW `library`.`book_titles` AS\n'
+      'SELECT title FROM books;',
+    );
+  });
+
+  test('SQL Server view DDL uses CREATE OR ALTER VIEW', () {
+    expect(
+      buildViewDdl(
+        dialect: SqlDialect.sqlServer,
+        database: 'library',
+        schema: 'dbo',
+        name: 'book_titles',
+        definition: 'SELECT title FROM books',
+      ),
+      'CREATE OR ALTER VIEW [library].[book_titles] AS\n'
+      'SELECT title FROM books;',
+    );
+
+    expect(
+      buildViewDdl(
+        dialect: SqlDialect.sqlServer,
+        database: 'library',
+        schema: 'dbo',
+        name: 'book_titles',
+        definition: 'CREATE VIEW [dbo].[v] AS\n  SELECT title FROM books;',
+      ),
+      'CREATE OR ALTER VIEW [library].[book_titles] AS\n'
       'SELECT title FROM books;',
     );
   });

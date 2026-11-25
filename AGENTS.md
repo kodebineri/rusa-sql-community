@@ -5,10 +5,10 @@ open only the specific doc and file listed for your task.
 
 ## What this is
 
-**Rusa** is a SQL database client written in Flutter (Dart) for **PostgreSQL** and
-**MySQL/MariaDB**. By default it runs fully against an in-memory local SQL engine
+**Rusa** is a SQL database client written in Flutter (Dart) for **PostgreSQL**,
+**MySQL/MariaDB** and **SQL Server**. By default it runs fully against an in-memory local SQL engine
 seeded with sample tables; connecting to a real server swaps the global engine
-instance (`PostgresService` or `MysqlService`).
+instance (`PostgresService`, `MysqlService` or `SqlServerService`).
 
 - Active product: `lib/` (Dart/Flutter) — this is what you modify.
 - **State:** no Provider/Riverpod/Bloc; app state lives in `_CompassAppState` (`lib/main.dart`)
@@ -34,11 +34,11 @@ instance (`PostgresService` or `MysqlService`).
   key, published to the Pages site as `KEY.gpg`).
 - **Branding:** the product name is **Rusa SQL**, tagline "a SQL database client". The
   letterspaced wordmark reads `r u s a   s q l` (onboarding header + slide 1, About). The
-  internal/technical names stay `rusa`: Dart package `rusa_sql`, icon constant
-  `CompassSvgIcons.rusa`, Linux repo `rusa-community`, Windows binary `rusa.exe`. User-visible
+  internal/technical names are `rusasql`: Dart package `rusa_sql`, icon constant
+  `CompassSvgIcons.rusa`, Linux package/repo `rusasql`, Windows binary `rusasql.exe`. User-visible
   strings must not say "Compass" and must not use any project's logo — the brand mark is
-  `CompassSvgIcons.rusa` (deer mark). PostgreSQL and MySQL/MariaDB appear only descriptively,
-  and About / EULA / Privacy carry a non-affiliation disclaimer.
+  `CompassSvgIcons.rusa` (deer mark). PostgreSQL, MySQL/MariaDB and SQL Server appear only
+  descriptively, and About / EULA / Privacy carry a non-affiliation disclaimer.
 - **Launcher icon:** `assets/icon/icon.png` (1024×1024, no alpha) is the source of truth.
   `flutter_launcher_icons` (dev dependency; `flutter_launcher_icons:` in `pubspec.yaml` covers
   android, ios, windows and `macos: generate: true`) generates the Android mipmaps, both
@@ -50,15 +50,15 @@ instance (`PostgresService` or `MysqlService`).
 - **Identifiers:** OS app id is **`com.kodebineri.rusasql`** (Android `applicationId`/`namespace`
   + `MainActivity` package under `kotlin/com/kodebineri/rusasql/`, iOS/macOS
   `PRODUCT_BUNDLE_IDENTIFIER`; macOS `macos/Runner/Configs/AppInfo.xcconfig`, where
-  `PRODUCT_NAME = rusa` is only the binary name). Hyphens are **not** valid in an Android
+  `PRODUCT_NAME = rusasql` is only the binary name). Hyphens are **not** valid in an Android
   application id, which is why the id has no `-`. Windows `Runner.rc` uses
-  `CompanyName = kodebineri` / `ProductName = Rusa SQL` (binary stays `rusa.exe`). The **Dart
+  `CompanyName = kodebineri` / `ProductName = Rusa SQL` (binary is `rusasql.exe`). The **Dart
   package name is `rusa_sql`** (`name:` in `pubspec.yaml`, so imports use
-  `package:rusa_sql/…`); the Linux package/repo is **`rusa-community`**. The OS-visible
+  `package:rusa_sql/…`); the Linux package/repo is **`rusasql`**. The OS-visible
   display name is **Rusa SQL** (Android label, iOS `CFBundleDisplayName`/`CFBundleName`,
   Linux window title, Windows ProductName), and the in-app brand copy (onboarding, About,
-  connection dialog, EULA, Privacy) uses "Rusa SQL" too. macOS `PRODUCT_NAME = rusa` stays
-  the bundle/binary name (`rusa.app`); its menu-bar title comes from the
+  connection dialog, EULA, Privacy) uses "Rusa SQL" too. macOS `PRODUCT_NAME = rusasql` stays
+  the bundle/binary name (`rusasql.app`); its menu-bar title comes from the
   `CFBundleDisplayName`/`CFBundleName` entries in `macos/Runner/Info.plist`.
 - **Version:** `version:` in `pubspec.yaml` is duplicated in `lib/app_info.dart`
   (`AppInfo.version` / `buildNumber`); bump both or the
@@ -123,7 +123,7 @@ for the new models, engine and widget callbacks; read it before touching data or
   `.github/workflows/build-windows.yml`, with an x64 + Arm64 matrix: the Arm64 leg runs on
   the native `windows-11-arm` runner (public repos only) and clones the SDK from git
   because Flutter ships no Windows Arm64 SDK archive yet; each leg asserts the built
-  `rusa.exe` PE machine field (`0x8664` / `0xAA64`) before packaging.
+  `rusasql.exe` PE machine field (`0x8664` / `0xAA64`) before packaging.
 
 ## Commands
 
@@ -269,7 +269,7 @@ in the repo — Flutter tooling only.
 | `databaseEngine` (global) | `lib/services/sql_engine.dart` |
 | `SqlEngine` / `SqlEngineBase` (mirror contract) | `lib/services/database_engine.dart` |
 | `SampleSqlEngine` (seed, find, CRUD, SQL) | `lib/services/sample_sql_engine.dart` |
-| `PostgresService`, `MysqlService` (live servers) | `lib/services/postgres_service.dart`, `lib/services/mysql_service.dart` |
+| `PostgresService`, `MysqlService`, `SqlServerService` (live servers) | `lib/services/postgres_service.dart`, `lib/services/mysql_service.dart`, `lib/services/sql_server_service.dart` |
 | SQL models (`SqlConnectionProfile`, `SqlDatabase`, `SqlSchema`, `SqlTable`, `SqlRow`, `SqlColumn`, `SqlQueryOptions`, …) | `lib/models/sql_models.dart` |
 | `CollectionTab` | `lib/models/collection_tab.dart` |
 | Modal primitives (`CompassModalShell`, `CompassInput`, buttons) | `lib/widgets/modals/compass_modal.dart` |

@@ -38,10 +38,23 @@ bool isReadOnlySqlStatement(String sql) => _readOnlyQueryStart.hasMatch(
 /// passed through unchanged.
 ///
 /// The inner statement is surrounded by newlines so a trailing `-- comment`
-/// cannot swallow the closing parenthesis and `LIMIT` clause.
-String capSqlStatement(String sql, int maxRows, {int offset = 0}) {
+/// cannot swallow the closing parenthesis and paging clause. SQL Server has no
+/// `LIMIT`, so it uses `OFFSET … FETCH NEXT …` in the outer query; the neutral
+/// `ORDER BY` is required by T-SQL (an inner `ORDER BY` is retained by SQL
+/// Server for simple derived tables).
+String capSqlStatement(
+  String sql,
+  int maxRows, {
+  int offset = 0,
+  SqlDialect dialect = SqlDialect.postgres,
+}) {
   final statement = normalizeSqlStatement(sql);
   if (!isReadOnlySqlStatement(statement)) return statement;
+  if (dialect == SqlDialect.sqlServer) {
+    return 'SELECT * FROM (\n$statement\n) AS _rusa_limited\n'
+        'ORDER BY (SELECT NULL)\n'
+        'OFFSET $offset ROWS FETCH NEXT ${maxRows + 1} ROWS ONLY';
+  }
   final offsetClause = offset > 0 ? ' OFFSET $offset' : '';
   return 'SELECT * FROM (\n$statement\n) AS _rusa_limited\n'
       'LIMIT ${maxRows + 1}$offsetClause';

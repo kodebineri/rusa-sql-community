@@ -15,13 +15,16 @@ String buildTableDdl({
   required SqlTable table,
 }) {
   final isPostgres = dialect == SqlDialect.postgres;
+  final isSqlServer = dialect == SqlDialect.sqlServer;
   final namespace = isPostgres
       ? (table.schemaName.isEmpty ? database : table.schemaName)
       : (database.isEmpty ? table.schemaName : database);
-  final ref = isPostgres
-      ? '${_pgIdent(namespace)}.${_pgIdent(table.name)}'
-      : '${_myIdent(namespace)}.${_myIdent(table.name)}';
-  String ident(String name) => isPostgres ? _pgIdent(name) : _myIdent(name);
+  String ident(String name) => switch (dialect) {
+        SqlDialect.postgres => _pgIdent(name),
+        SqlDialect.sqlServer => _msIdent(name),
+        SqlDialect.mysql => _myIdent(name),
+      };
+  final ref = '${ident(namespace)}.${ident(table.name)}';
 
   final definitions = <String>[];
   final comments = <String>[];
@@ -31,7 +34,7 @@ String buildTableDdl({
       ..write(column.nullable ? '' : ' NOT NULL');
     final value = _sqlLiteral(column.defaultValue);
     if (value != null) definition.write(' DEFAULT $value');
-    if (!isPostgres && _hasText(column.comment)) {
+    if (!isPostgres && !isSqlServer && _hasText(column.comment)) {
       definition.write(" COMMENT ${_sqlString(column.comment!)}");
     }
     definitions.add(definition.toString());
@@ -39,6 +42,14 @@ String buildTableDdl({
       comments.add(
         'COMMENT ON COLUMN $ref.${ident(column.name)} '
         'IS ${_sqlString(column.comment!)};',
+      );
+    } else if (isSqlServer && _hasText(column.comment)) {
+      comments.add(
+        'EXEC sys.sp_addextendedproperty @name=N\'MS_Description\', '
+        '@value=N${_sqlString(column.comment!)},'
+        "@level0type=N'SCHEMA',@level0name=${_sqlString(namespace)},"
+        '@level1type=N\'TABLE\',@level1name=${_sqlString(table.name)},'
+        "@level2type=N'COLUMN',@level2name=${_sqlString(column.name)};",
       );
     }
   }
@@ -85,9 +96,12 @@ String buildViewDdl({
   final namespace = isPostgres
       ? (schema.isEmpty ? database : schema)
       : (database.isEmpty ? schema : database);
-  final ref = isPostgres
-      ? '${_pgIdent(namespace)}.${_pgIdent(name)}'
-      : '${_myIdent(namespace)}.${_myIdent(name)}';
+  String ident(String value) => switch (dialect) {
+        SqlDialect.postgres => _pgIdent(value),
+        SqlDialect.sqlServer => _msIdent(value),
+        SqlDialect.mysql => _myIdent(value),
+      };
+  final ref = '${ident(namespace)}.${ident(name)}';
   final select = viewSelectStatement(definition);
   if (select.isEmpty) {
     final detail = definitionError?.replaceAll(RegExp(r'\s+'), ' ').trim();
@@ -97,7 +111,8 @@ String buildViewDdl({
     }
     return '-- Definition unavailable for $ref: $detail';
   }
-  return 'CREATE OR REPLACE VIEW $ref AS\n$select;';
+  final action = dialect == SqlDialect.sqlServer ? 'ALTER' : 'REPLACE';
+  return 'CREATE OR $action VIEW $ref AS\n$select;';
 }
 
 /// Returns the SELECT body from a view definition.
@@ -115,7 +130,7 @@ String viewSelectStatement(String source) {
   if (text.isEmpty) return '';
 
   final prefix = RegExp(
-    r'^\s*CREATE\s+(?:OR\s+REPLACE\s+)?'
+    r'^\s*CREATE\s+(?:OR\s+(?:REPLACE|ALTER)\s+)?'
     r'(?:ALGORITHM\s*=\s*\S+\s+)?'
     r'(?:DEFINER\s*=\s*\S+\s+)?'
     r'(?:SQL\s+SECURITY\s+\S+\s+)?'
@@ -153,6 +168,8 @@ List<String> _primaryColumns(SqlTable table) {
 String _pgIdent(String name) => '"${name.replaceAll('"', '""')}"';
 
 String _myIdent(String name) => '`${name.replaceAll('`', '``')}`';
+
+String _msIdent(String name) => '[${name.replaceAll(']', ']]')}]';
 
 String _sqlString(String value) => "'${value.replaceAll("'", "''")}'";
 

@@ -49,6 +49,44 @@ void main() {
     expect(profile.name, 'MySQL / MariaDB Server');
   });
 
+  test('parse accepts SQL Server URI aliases and defaults', () {
+    for (final scheme in <String>['sqlserver', 'mssql', 'sqlsrv']) {
+      final profile = SqlConnectionProfile.parse(
+        '$scheme://sa:p%40ss@db.example',
+      );
+
+      expect(profile.dialect, SqlDialect.sqlServer, reason: scheme);
+      expect(profile.host, 'db.example');
+      expect(profile.port, 1433);
+      expect(profile.database, 'master');
+      expect(profile.username, 'sa');
+      expect(profile.password, 'p@ss');
+      expect(profile.sslMode, 'require');
+      expect(profile.name, 'SQL Server');
+    }
+  });
+
+  test('composeUri emits a sqlserver URI for SQL Server profiles', () {
+    final uri = SqlConnectionProfile.composeUri(
+      dialect: SqlDialect.sqlServer,
+      host: 'db.internal',
+      port: 1433,
+      database: 'master',
+      username: 'sa',
+      password: 'p@ss',
+      sslMode: 'prefer',
+    );
+
+    expect(
+      uri,
+      'sqlserver://sa:p%40ss@db.internal:1433/master?sslmode=prefer',
+    );
+    expect(
+      SqlConnectionProfile.parse(uri).dialect,
+      SqlDialect.sqlServer,
+    );
+  });
+
   test('composeUri encodes credentials, database and TLS mode', () {
     final uri = SqlConnectionProfile.composeUri(
       dialect: SqlDialect.postgres,
@@ -94,6 +132,25 @@ void main() {
     expect(decoded.lastConnected, profile.lastConnected);
     expect(decoded.readOnly, isTrue);
     expect(decoded.legacy, isFalse);
+  });
+
+  test('SQL Server dialect survives the profile JSON round-trip', () {
+    final profile = SqlConnectionProfile.parse(
+      'sqlserver://sa:secret@db.example:1433/reporting?sslmode=disable',
+      id: 'ms1',
+      name: 'Reporting',
+    );
+
+    final restored = SqlConnectionProfile.fromJson(
+      jsonDecode(jsonEncode(profile.toJson())) as Map<String, dynamic>,
+    );
+
+    expect(restored.dialect, SqlDialect.sqlServer);
+    expect(restored.host, 'db.example');
+    expect(restored.port, 1433);
+    expect(restored.database, 'reporting');
+    expect(restored.sslMode, 'disable');
+    expect(restored.legacy, isFalse);
   });
 
   test('stored profiles without a dialect stay visible as legacy', () {

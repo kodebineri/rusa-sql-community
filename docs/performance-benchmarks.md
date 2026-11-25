@@ -1,27 +1,27 @@
 # Performance & size benchmarks (Windows)
 
-Measured to validate (or correct) marketing claims for Rusa on Windows. This document records **actual measurements**, the **methodology**, and a comparison to the proposed web copy.
+Measured to validate (or correct) marketing claims for Rusa SQL on Windows. This document records **actual measurements**, the **methodology**, and a comparison to the proposed web copy.
 
 > **Scope:** local measurements on one Windows machine/environment, 2026-11-12. Results are not universal; re-measure on representative target hardware before publishing absolute numbers.
 >
-> **Current product context:** Rusa is a SQL client for PostgreSQL and MySQL/MariaDB. MongoDB Compass appears below only as the historical Electron-based comparator used for these one-off measurements; it is not a Rusa feature, dependency, or supported server.
+> **Current product context:** Rusa SQL is a SQL client for PostgreSQL, MySQL/MariaDB and Microsoft SQL Server. MongoDB Compass appears below only as the historical Electron-based comparator used for these one-off measurements; it is not a Rusa SQL feature, dependency, or supported server.
 
 ## Binaries & versions
 
 | Item | Path / version | Notes |
 |---|---|---|
-| Rusa (this repo) | `build\windows\x64\runner\Release\rusa.exe` | Flutter Windows release bundle; repo/app version `1.0.1+3` (`pubspec.yaml` / `lib/app_info.dart`). |
+| Rusa SQL (this repo) | `build\windows\x64\runner\Release\rusasql.exe` | Flutter Windows release bundle; repo/app version `1.0.1+3` (`pubspec.yaml` / `lib/app_info.dart`). |
 | MongoDB Compass (installed) | `C:\Users\Zamahsyari\AppData\Local\MongoDBCompass\MongoDBCompass.exe` | Installed app versions observed: `app-1.53.1`, `app-1.53.2` (measured against installed Compass 1.53.x). |
 | MongoDB Compass installer (downloaded) | `C:\Users\Zamahsyari\Downloads\mongodb-compass-1.53.2-win32-x64.exe` | Version 1.53.2 (win32 x64). |
 
 ## Measurement methodology
 
-Same procedure used for **Rusa** and **MongoDB Compass** so results are comparable:
+Same procedure used for **Rusa SQL** and **MongoDB Compass** so results are comparable:
 
 - **Runs:** 3 runs per app.
-- **Between runs:** terminate existing app processes, short pause (Rusa: 0.5 s before start / 2 s after kill; Compass: 0.8 s before start / 3 s after kill to allow multi-process shutdown).
+- **Between runs:** terminate existing app processes, short pause (Rusa SQL: 0.5 s before start / 2 s after kill; Compass: 0.8 s before start / 3 s after kill to allow multi-process shutdown).
 - **Cold start (proxy):** fresh process each run. Time measured from `Start-Process` until **any app process reported a non-zero `MainWindowHandle`** (first native window handle). OS file cache may still be warm between runs.
-  - Rusa timeout: 30 s.
+  - Rusa SQL timeout: 30 s.
   - Compass timeout: 60 s.
 - **Idle memory:** wait **12 s** after a window handle was detected, then sample process memory **with no user interaction**. Initial on-screen state depends on local app prefs/state (e.g. welcome tour or connection popup).
 - **Multi-process apps:** for Compass (Electron), **Working Set** and **Private Bytes** are **summed across all `MongoDBCompass` processes** at sample time.
@@ -34,7 +34,7 @@ Tooling: PowerShell (`System.Diagnostics.Stopwatch`, `Start-Process -PassThru`, 
 
 ## Runtime benchmark results
 
-### Rusa (Flutter, Windows release)
+### Rusa SQL (Flutter, Windows release)
 
 | Run | Startup (ms, to window handle) | Main window | Idle Working Set (MB) | Idle Private Bytes (MB) |
 |---:|---:|:---:|---:|---:|
@@ -56,7 +56,7 @@ Tooling: PowerShell (`System.Diagnostics.Stopwatch`, `Start-Process -PassThru`, 
 
 ### Direct comparison (measured averages)
 
-| Metric | Rusa | MongoDB Compass 1.53.x | Difference |
+| Metric | Rusa SQL | MongoDB Compass 1.53.x | Difference |
 |---|---:|---:|---|
 | Startup to window handle | ~2.03 s | ~6.96 s | Compass ~3.4× slower (this method/sample) |
 | Idle Working Set | ~252.85 MB | ~723.34 MB | Compass ~2.9× higher |
@@ -67,9 +67,9 @@ Tooling: PowerShell (`System.Diagnostics.Stopwatch`, `Start-Process -PassThru`, 
 
 | Item | Size (MB) | How measured |
 |---|---:|---|
-| Rusa Windows release folder (`build\windows\x64\runner\Release`, all files) | **29.85** | Sum of file sizes in release bundle (includes `flutter_windows.dll` ~20.30 MB, `data/`, plugins, `rusa.exe` ~0.07 MB). This is the content packaged for Windows distribution (e.g. zipped). |
-| Rusa Android release APK (`build\app\outputs\flutter-apk\app-release.apk`) | **51.84** | Local build artifact (reference). |
-| Rusa Android App Bundle (`build\app\outputs\bundle\release\app-release.aab`) | **50.81** | Local build artifact (reference). |
+| Rusa SQL Windows release folder (`build\windows\x64\runner\Release`, all files) | **29.85** | Sum of file sizes in release bundle (includes `flutter_windows.dll` ~20.30 MB, `data/`, plugins, `rusasql.exe` ~0.07 MB). This is the content packaged for Windows distribution (e.g. zipped). |
+| Rusa SQL Android release APK (`build\app\outputs\flutter-apk\app-release.apk`) | **51.84** | Local build artifact (reference). |
+| Rusa SQL Android App Bundle (`build\app\outputs\bundle\release\app-release.aab`) | **50.81** | Local build artifact (reference). |
 | MongoDB Compass installer (`mongodb-compass-1.53.2-win32-x64.exe`) | **190.03** | Downloaded installer file size. |
 | MongoDB Compass installed folder (`%LOCALAPPDATA%\MongoDBCompass`, all files) | **1173.38** | Sum of all files (includes multiple app versions/update artifacts). |
 | MongoDB Compass `app-1.53.2` folder | **489.51** | Installed application payload for that version. |
@@ -80,7 +80,7 @@ Tooling: PowerShell (`System.Diagnostics.Stopwatch`, `Start-Process -PassThru`, 
 Proposed copy (for reference):
 
 > **Built Native. Measured Against Electron.**  
-> | Metric | Rusa (Flutter AOT) | Electron-based GUIs |
+> | Metric | Rusa SQL (Flutter AOT) | Electron-based GUIs |
 > |---|---|---|
 > | Idle Memory (RAM) | ~68 MB | 650 MB – 1.1 GB |
 > | Cold Startup Time | < 0.4 seconds | 3.2 – 6.5 seconds |
@@ -91,14 +91,14 @@ Proposed copy (for reference):
 
 | Claim | Measured / evidence (this doc) | Assessment |
 |---|---|---|
-| **Idle Memory (RAM): Rusa ~68 MB** | Rusa measured **~253 MB Working Set / ~274 MB Private Bytes** (12 s after window, idle). | **Not supported** by this measurement (actual ~3.7×–4× higher by these metrics). |
+| **Idle Memory (RAM): Rusa SQL ~68 MB** | Rusa SQL measured **~253 MB Working Set / ~274 MB Private Bytes** (12 s after window, idle). | **Not supported** by this measurement (actual ~3.7×–4× higher by these metrics). |
 | **Idle Memory (RAM): Electron 650 MB–1.1 GB** | Compass 1.53.x measured **~723 MB Working Set / ~561 MB Private Bytes** (sum of 6 processes). | **Partly consistent** depending on metric (Working Set in-range; Private Bytes below range). Compass is one Electron app, not all “Electron-based GUIs”. |
-| **Cold Startup: Rusa < 0.4 s** | Rusa measured **~1.79–2.47 s** to window handle (avg ~2.03 s). | **Not supported** by this method. |
+| **Cold Startup: Rusa SQL < 0.4 s** | Rusa SQL measured **~1.79–2.47 s** to window handle (avg ~2.03 s). | **Not supported** by this method. |
 | **Cold Startup: Electron 3.2–6.5 s** | Compass measured **~5.41–10.01 s** (avg ~6.96 s). | **Not matched** in this sample (Compass slower on average here; high variance/run-1 outlier). |
-| **Bundle Size: Rusa ~28 MB** | Windows release folder **~29.85 MB**; Android APK **~51.84 MB** / AAB **~50.81 MB**. | **Plausible for Windows bundle**; **not representative of Android package size**. State platform. |
+| **Bundle Size: Rusa SQL ~28 MB** | Windows release folder **~29.85 MB**; Android APK **~51.84 MB** / AAB **~50.81 MB**. | **Plausible for Windows bundle**; **not representative of Android package size**. State platform. |
 | **Bundle Size: Electron 140–220 MB** | Compass installer **190.03 MB**; installed `app-1.53.2` payload **~489.51 MB** (total installed folder larger due to multiple versions). | Installer size falls in range; on-disk installed app is much larger. Metric definition matters (installer vs installed). |
 | **Mobile Support (iOS & Android)** | Repo/platforms: Android supported, iOS present but distributed as source-build-only per README (not App Store). | **Overclaim risk for iOS** if presented as shipped/supported like Android. |
-| **Rendering Engine** | Rusa is Flutter (no Chromium/DOM). Renderer (Impeller/Skia) is platform/version-dependent. | **Imprecise** as stated; better “Flutter GPU-accelerated rendering (no embedded Chromium)”. |
+| **Rendering Engine** | Rusa SQL is Flutter (no Chromium/DOM). Renderer (Impeller/Skia) is platform/version-dependent. | **Imprecise** as stated; better “Flutter GPU-accelerated rendering (no embedded Chromium)”. |
 | **Telemetry & Privacy: Zero Trackers / Local Only** | No analytics/telemetry SDKs found in `pubspec.yaml`; README/PRIVACY state no ads/analytics/telemetry/tracking; data local or only to user-configured servers. | **Supported by repo evidence** (keep aligned with actual behavior, e.g. network only to configured servers and browser for bug-report link). |
 
 ## Reproducibility notes & caveats
@@ -113,7 +113,7 @@ Proposed copy (for reference):
 ## Raw data summary (for copy/paste)
 
 ```text
-Rusa (Windows release, build\windows\x64\runner\Release\rusa.exe, 1.0.1+3), 3 runs:
+Rusa SQL (Windows release, build\windows\x64\runner\Release\rusasql.exe, 1.0.1+3), 3 runs:
   startup_ms=[2473.1, 1819.5, 1786.2] avg=2026.3
   idle_workingset_mb=[261.01, 244.44, 253.10] avg=252.85
   idle_private_mb=[278.77, 258.71, 285.41] avg=274.30
@@ -125,9 +125,9 @@ MongoDB Compass 1.53.x (%LOCALAPPDATA%\MongoDBCompass\MongoDBCompass.exe), 3 run
   idle_private_mb=[557.68, 566.57, 558.25] avg=560.83
 
 Sizes:
-  Rusa release folder: 29.85 MB
-  Rusa app-release.apk: 51.84 MB
-  Rusa app-release.aab: 50.81 MB
+  Rusa SQL release folder: 29.85 MB
+  Rusa SQL app-release.apk: 51.84 MB
+  Rusa SQL app-release.aab: 50.81 MB
   Compass installer (1.53.2-win32-x64): 190.03 MB
   Compass installed total (%LOCALAPPDATA%\MongoDBCompass): 1173.38 MB
   Compass app-1.53.2: 489.51 MB

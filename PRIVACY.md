@@ -4,15 +4,15 @@
 
 **Version:** 1.2
 
-This Privacy Policy explains how the developers of Rusa SQL ("Licensor", "We", "Us", or "Our") handle information in connection with the Rusa SQL software, a SQL database client for PostgreSQL and MySQL/MariaDB ("Software"). It should be read together with the End User License Agreement (EULA).
+This Privacy Policy explains how the developers of Rusa SQL ("Licensor", "We", "Us", or "Our") handle information in connection with the Rusa SQL software, a SQL database client for PostgreSQL, MySQL/MariaDB and Microsoft SQL Server ("Software"). It should be read together with the End User License Agreement (EULA).
 
-Rusa SQL is an independent, unofficial client. It is not affiliated with, endorsed by, or sponsored by the PostgreSQL or MySQL/MariaDB projects or their trademark owners. PostgreSQL and MySQL/MariaDB are named here only to describe the servers Rusa SQL can connect to.
+Rusa SQL is an independent, unofficial client. It is not affiliated with, endorsed by, or sponsored by the PostgreSQL, MySQL/MariaDB or Microsoft SQL Server projects or their trademark owners. Those names are used here only to describe the servers Rusa SQL can connect to.
 
 By using the Software, you acknowledge that you have read and understood this Privacy Policy.
 
 ## 1. SUMMARY
 
-The Software is a local database client. **It does not collect, transmit, sell, or share your personal data with Licensor.** It contains no advertising, analytics, telemetry, or tracking technologies. Everything the Software does with your data happens on your own device or directly between your device and the PostgreSQL, MySQL or MariaDB servers you choose to connect to.
+The Software is a local database client. **It does not collect, transmit, sell, or share your personal data with Licensor.** It contains no advertising, analytics, telemetry, or tracking technologies. Everything the Software does with your data happens on your own device or directly between your device and the PostgreSQL, MySQL, MariaDB or SQL Server servers you choose to connect to.
 
 ## 2. INFORMATION THE SOFTWARE DOES NOT COLLECT
 
@@ -28,7 +28,7 @@ The Software has no account system and does not "phone home" to Licensor.
 
 ## 3. DATA YOU ENTER (CONNECTIONS AND CREDENTIALS)
 
-- Connection details such as URIs, host names, ports, database names, usernames, and passwords that you enter are used solely to establish a connection to the PostgreSQL, MySQL or MariaDB server **you** specify, and to send SQL statements to that server.
+- Connection details such as URIs, host names, ports, database names, usernames, and passwords that you enter are used solely to establish a connection to the PostgreSQL, MySQL, MariaDB or SQL Server server **you** specify, and to send SQL statements to that server.
 - When you choose **Save & Connect**, the connection profile you saved (including its URI and any credentials embedded in it) is stored **locally on your device in the platform's protected credential storage** — Android Keystore-backed storage, the iOS Keychain, Windows Credential Manager, or the platform equivalent on Linux. The platform encrypts the value at rest. It is not uploaded to Licensor or any other party.
 - Connections you use without saving, and connection details that are not part of a saved profile, are held **in memory only for the current session**.
 - You can remove a saved profile from the connection popup at any time, which deletes it from protected storage.
@@ -49,7 +49,7 @@ The Software has no account system and does not "phone home" to Licensor.
 
 ## 6. THIRD-PARTY SERVICES AND SERVERS
 
-- The Software communicates with PostgreSQL, MySQL and MariaDB servers that **you** configure. Those servers and any hosting providers are operated by you or third parties, not by Licensor, and their privacy and security practices are their own.
+- The Software communicates with PostgreSQL, MySQL, MariaDB and SQL Server servers that **you** configure. Those servers and any hosting providers are operated by you or third parties, not by Licensor, and their privacy and security practices are their own.
 - The Software does not integrate advertising networks, social plugins, or third-party analytics.
 
 ## 7. CHILDREN'S PRIVACY

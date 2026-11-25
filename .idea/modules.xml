@@ -2,8 +2,8 @@
 <project version="4">
   <component name="ProjectModuleManager">
     <modules>
-      <module fileurl="file://$PROJECT_DIR$/rusa.iml" filepath="$PROJECT_DIR$/rusa.iml" />
-      <module fileurl="file://$PROJECT_DIR$/android/rusa_android.iml" filepath="$PROJECT_DIR$/android/rusa_android.iml" />
+      <module fileurl="file://$PROJECT_DIR$/rusasql.iml" filepath="$PROJECT_DIR$/rusasql.iml" />
+      <module fileurl="file://$PROJECT_DIR$/android/rusasql_android.iml" filepath="$PROJECT_DIR$/android/rusasql_android.iml" />
     </modules>
   </component>
 </project>

@@ -18,9 +18,11 @@ All new code uses `lib/models/sql_models.dart` and `lib/services/sql_engine.dart
   `maxRows`/`offset` give the Query tab bounded, paginated SELECT results.
 - `onDataChanged` / `onError` / `lastError` exist for the shell.
 - Live services: `PostgresService.connect(profile)`, `PostgresService.test(profile)`,
-  `MysqlService.connect(profile)`, `MysqlService.test(profile)`.
+  `MysqlService.connect(profile)`, `MysqlService.test(profile)`,
+  `SqlServerService.connect(profile)`, `SqlServerService.test(profile)`.
 - `SqlConnectionProfile` owns dialect/host/port/database/user/password/sslMode/uri.
-  `SqlConnectionProfile.parse(uri)` and `.copyWith(...)` are available.
+  `SqlConnectionProfile.parse(uri)` and `.copyWith(...)` are available. `SqlDialect.sqlServer`
+  accepts `sqlserver://`, `mssql://` and `sqlsrv://` (port 1433, database `master`).
 
 ## Hierarchy
 
@@ -28,6 +30,8 @@ All new code uses `lib/models/sql_models.dart` and `lib/services/sql_engine.dart
 - MySQL exposes one schema per database, named after the database.
 - PostgreSQL exposes all server databases; a service opens a connection per
   database on demand.
+- SQL Server exposes all server databases with schemas such as `dbo`; the service uses
+  `[db].[schema].[table]` names on one connection. Partition management is not exposed.
 - Every table has a mutable `primaryKey` (default `id`), `List<SqlColumn>`, `List<SqlIndex>`
   and `List<SqlPartition>` (views have no partitions).
 

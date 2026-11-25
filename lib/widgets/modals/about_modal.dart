@@ -93,11 +93,11 @@ class AboutModal extends StatelessWidget {
         // are used descriptively only.
         Center(
           child: Text(
-            'PostgreSQL and MySQL/MariaDB are trademarks of their respective '
-            'owners. Rusa SQL is an independent open-source client application '
-            'developed by PT Kodebineri Algoritma Inovasi. '
-            'It is not affiliated with, authorized by, sponsored by, or endorsed by '
-            'the PostgreSQL or MySQL/MariaDB projects or their trademark owners.',
+            'PostgreSQL, MySQL/MariaDB and Microsoft SQL Server are trademarks '
+            'of their respective owners. Rusa SQL is an independent open-source '
+            'client application developed by PT Kodebineri Algoritma Inovasi. '
+            'It is not affiliated with, authorized by, sponsored by, or endorsed '
+            'by those projects or their trademark owners.',
             textAlign: TextAlign.center,
             style: CompassTypography.caption(color: theme.textMuted),
           ),

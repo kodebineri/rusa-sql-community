@@ -13,6 +13,7 @@ import 'services/mysql_service.dart';
 import 'services/postgres_service.dart';
 import 'services/sample_sql_engine.dart';
 import 'services/sql_engine.dart';
+import 'services/sql_server_service.dart';
 
 import 'theme/compass_colors.dart';
 import 'theme/compass_density.dart';
@@ -70,7 +71,7 @@ void main() {
   runApp(const DefaultTextEditingShortcuts(child: CompassApp()));
 }
 
-/// Root Rusa application — an independent PostgreSQL/MySQL database client.
+/// Root Rusa application — an independent PostgreSQL/MySQL/SQL Server database client.
 class CompassApp extends StatefulWidget {
   const CompassApp({super.key});
 
@@ -258,7 +259,7 @@ class _CompassAppState extends State<CompassApp> {
   }
 
   static final Uri _bugReportUri = Uri.parse(
-    'https://github.com/kodebineri/rusa-community/issues',
+    'https://github.com/kodebineri/rusasql/issues',
   );
 
   Future<bool> _openBugReportInBrowser() async {
@@ -291,7 +292,7 @@ class _CompassAppState extends State<CompassApp> {
 
   SqlConnectionProfile? _connection;
 
-  /// Non-null while the UI is backed by a live PostgreSQL/MySQL server.
+  /// Non-null while the UI is backed by a live PostgreSQL, MySQL or SQL Server database.
   SqlEngine? _liveService;
 
   /// The bundled sample engine speaks PostgreSQL-flavoured SQL; live sessions
@@ -446,8 +447,12 @@ class _CompassAppState extends State<CompassApp> {
     final tableOnly = savedSection == 'partitions' ||
         savedSection == 'relations' ||
         savedSection == 'triggers';
+    // SQL Server uses partition functions/schemes instead of per-table
+    // partitions, so that section is not offered for a live SQL Server session.
     final sectionUnavailable = tableOnly
-        ? target?.isView ?? true
+        ? (target?.isView ?? true) ||
+            (_activeDialect == SqlDialect.sqlServer &&
+                savedSection == 'partitions')
         : savedSection == 'ddl' && target == null;
     // SQL and function tabs have no sections.
     _activeTab = tab.isFunctionTab
@@ -622,6 +627,7 @@ class _CompassAppState extends State<CompassApp> {
       switch (profile.dialect) {
         SqlDialect.mysql => MysqlService.connect(profile),
         SqlDialect.postgres => PostgresService.connect(profile),
+        SqlDialect.sqlServer => SqlServerService.connect(profile),
       };
 
   Future<String?> _handleConnectProfile(SqlConnectionProfile profile) async {
@@ -690,6 +696,8 @@ class _CompassAppState extends State<CompassApp> {
           await MysqlService.test(profile);
         case SqlDialect.postgres:
           await PostgresService.test(profile);
+        case SqlDialect.sqlServer:
+          await SqlServerService.test(profile);
       }
       return null;
     } catch (err) {
@@ -1744,6 +1752,7 @@ class _CompassAppState extends State<CompassApp> {
                     ? _selectedTableName
                     : 'query_result',
                 rows: _exportedQueryRows ?? rows,
+                dialect: _activeDialect,
                 exportTitle: _exportedQueryTitle,
                 onImportComplete: () {
                   _loadTableData(
@@ -2150,11 +2159,12 @@ class _CompassAppState extends State<CompassApp> {
                         ),
                         _buildTab('indexes', 'Indexes', CompassSvgIcons.key),
                         _buildTab('triggers', 'Triggers', CompassSvgIcons.zap),
-                        _buildTab(
-                          'partitions',
-                          'Partitions',
-                          CompassSvgIcons.layers,
-                        ),
+                        if (_activeDialect != SqlDialect.sqlServer)
+                          _buildTab(
+                            'partitions',
+                            'Partitions',
+                            CompassSvgIcons.layers,
+                          ),
                       ] else
                         _buildTab('indexes', 'Indexes', CompassSvgIcons.key),
                       if (activeTable != null)

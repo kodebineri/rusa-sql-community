@@ -464,6 +464,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.19.0"
+  mssql:
+    dependency: "direct main"
+    description:
+      name: mssql
+      sha256: "9909110d1eec0818d098a5276ad28a20f76ea401fba102fbb63f28cbaed446f1"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.2.0"
   mysql1:
     dependency: "direct main"
     description:

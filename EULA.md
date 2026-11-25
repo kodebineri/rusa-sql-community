@@ -3,11 +3,11 @@
 **Last Updated:** November 04, 2026  
 **Version:** 1.2
 
-This End User License Agreement ("Agreement") is a legal agreement between you ("User", "You") and PT. Kodebineri Algoritma Inovasi ("Licensor", "We", "Us", or "Our") for the use of the Rusa SQL software, a SQL database client for PostgreSQL and MySQL/MariaDB ("Software").
+This End User License Agreement ("Agreement") is a legal agreement between you ("User", "You") and PT. Kodebineri Algoritma Inovasi ("Licensor", "We", "Us", or "Our") for the use of the Rusa SQL software, a SQL database client for PostgreSQL, MySQL/MariaDB and Microsoft SQL Server ("Software").
 
 By downloading, installing, accessing, or using the Software, you agree to be bound by the terms of this Agreement. If you do not agree to these terms, do not use the Software.
 
-Rusa SQL is an independent, unofficial client. It is not affiliated with, endorsed by, or sponsored by the PostgreSQL or MySQL/MariaDB projects or their trademark owners. PostgreSQL and MySQL/MariaDB are trademarks of their respective owners, named in this Agreement only to describe the server software the Software supports.
+Rusa SQL is an independent, unofficial client. It is not affiliated with, endorsed by, or sponsored by the PostgreSQL, MySQL/MariaDB or Microsoft SQL Server projects or their trademark owners. Those names are trademarks of their respective owners, named in this Agreement only to describe the server software the Software supports.
 
 ## 1. LICENSE GRANT
 
@@ -43,7 +43,7 @@ LICENSOR DOES NOT WARRANT THAT:
 
 ## 5. DATA LOSS, DESTRUCTIVE OPERATIONS, AND BACKUP
 
-The Software is a database client that connects to and lets you view, modify, and delete data in PostgreSQL, MySQL and MariaDB databases, including data you or others may consider critical or irreplaceable. You acknowledge and agree that:
+The Software is a database client that connects to and lets you view, modify, and delete data in PostgreSQL, MySQL, MariaDB and SQL Server databases, including data you or others may consider critical or irreplaceable. You acknowledge and agree that:
 
 - The Software performs **destructive and irreversible operations**, including but not limited to dropping databases, dropping tables, dropping indexes, deleting one or many rows, updating rows, executing SQL statements, and importing data that may overwrite, duplicate, or corrupt existing records.
 - **You are solely responsible for maintaining independent, verified backups** of all data before you access, modify, or delete it using the Software.

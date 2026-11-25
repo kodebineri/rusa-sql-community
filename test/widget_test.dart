@@ -180,7 +180,7 @@ Widget queryBarFrame({
 }
 
 /// Stand-in for a live server: `executeSql` pages a synthetic 450-row result
-/// exactly like the PostgreSQL/MySQL services do.
+/// exactly like the PostgreSQL/MySQL/SQL Server services do.
 class _PagingEngine extends SampleSqlEngine {
   _PagingEngine({this.withLookAhead = true}) {
     seedSampleData();
@@ -315,7 +315,7 @@ void main() {
       expect(find.byType(ConnectionModal), findsOneWidget);
       expect(find.text('Connect to SQL Server'), findsOneWidget);
       expect(
-        find.textContaining('PostgreSQL and MySQL / MariaDB'),
+        find.textContaining('PostgreSQL, MySQL / MariaDB and SQL Server'),
         findsWidgets,
       );
       expect(find.textContaining('MongoDB'), findsNothing);
@@ -349,16 +349,28 @@ void main() {
     );
     expect(find.text('PostgreSQL'), findsOneWidget);
     expect(find.text('MySQL / MariaDB'), findsOneWidget);
+    expect(find.text('SQL Server'), findsWidgets);
 
     await tester.tap(find.text('MySQL / MariaDB'));
     await pumpFrame(tester);
 
-    final uris = tester
+    var uris = tester
         .widgetList<EditableText>(find.byType(EditableText))
         .map((field) => field.controller.text)
         .toList();
     expect(uris.any((uri) => uri.startsWith('mysql://')), isTrue);
     expect(uris.any((uri) => uri.contains('3306')), isTrue);
+
+    await tester.tap(find.text('SQL Server'));
+    await pumpFrame(tester);
+
+    uris = tester
+        .widgetList<EditableText>(find.byType(EditableText))
+        .map((field) => field.controller.text)
+        .toList();
+    expect(uris.any((uri) => uri.startsWith('sqlserver://')), isTrue);
+    expect(uris.any((uri) => uri.contains('1433')), isTrue);
+    expect(uris.any((uri) => uri.contains('master')), isTrue);
   });
 
   testWidgets('boot state exposes seed tables and the first open tab', (
@@ -1761,7 +1773,7 @@ void main() {
     expect(tester.widget<CompassIconButton>(closeButton).onTap, isNotNull);
   });
 
-  testWidgets('phone-width export modal shows all three format cards', (
+  testWidgets('phone-width export modal stacks format cards horizontally', (
     tester,
   ) async {
     phoneSurface(tester, const Size(320.0, 800.0));
@@ -1784,13 +1796,18 @@ void main() {
     );
     await pumpFrame(tester);
 
-    expect(find.text('JSON'), findsOneWidget);
-    expect(find.text('CSV'), findsOneWidget);
-    expect(find.text('SQL'), findsOneWidget);
-    expect(
-      find.text('INSERT statements you can run in any SQL client'),
-      findsOneWidget,
-    );
+    final json = find.text('JSON');
+    final csv = find.text('CSV');
+    final sql = find.text('SQL');
+    expect(json, findsOneWidget);
+    expect(csv, findsOneWidget);
+    expect(sql, findsOneWidget);
+
+    final jsonRect = tester.getRect(json);
+    final csvRect = tester.getRect(csv);
+    final sqlRect = tester.getRect(sql);
+    expect(csvRect.left, greaterThan(jsonRect.right));
+    expect(sqlRect.left, greaterThan(csvRect.right));
     expect(find.widgetWithText(CompassSecondaryButton, 'Copy'), findsOneWidget);
     expect(
       find.widgetWithText(CompassPrimaryButton, 'Download'),

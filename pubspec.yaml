@@ -1,5 +1,5 @@
 name: rusa_sql
-description: "Rusa — an independent SQL database client for PostgreSQL and MySQL/MariaDB built with Flutter. Not affiliated with the PostgreSQL or MySQL/MariaDB projects."
+description: "Rusa — an independent SQL database client for PostgreSQL, MySQL/MariaDB and SQL Server built with Flutter. Not affiliated with the PostgreSQL, MySQL/MariaDB or Microsoft SQL Server projects."
 publish_to: "none"
 version: 1.0.2+4
 
@@ -21,6 +21,7 @@ dependencies:
   shared_preferences: ^2.5.6
   flutter_secure_storage: ^11.2.0
   dartssh2: ^4.1.0
+  mssql: ^0.2.0
 
 dev_dependencies:
   flutter_test:

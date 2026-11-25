@@ -1,15 +1,16 @@
 /// Models for the SQL side of Rusa.
 ///
 /// Rusa is a SQL client: a connection targets a server, which exposes
-/// databases (PostgreSQL) or schemas (MySQL/MariaDB), which in turn contain
-/// schemas (PostgreSQL) and tables. Rows are plain maps keyed by column name;
+/// databases (PostgreSQL/SQL Server) or schemas (MySQL/MariaDB), which in turn
+/// contain schemas (PostgreSQL/SQL Server) and tables. Rows are plain maps keyed by column name;
 /// the primary key is tracked separately so edits can be replayed safely.
 library;
 
 /// Supported database servers.
 enum SqlDialect {
   postgres('PostgreSQL', 'postgresql', 5432),
-  mysql('MySQL / MariaDB', 'mysql', 3306);
+  mysql('MySQL / MariaDB', 'mysql', 3306),
+  sqlServer('SQL Server', 'sqlserver', 1433);
 
   const SqlDialect(this.label, this.scheme, this.defaultPort);
 
@@ -17,13 +18,31 @@ enum SqlDialect {
   final String scheme;
   final int defaultPort;
 
+  /// Accepts the common URI schemes used for Microsoft SQL Server.
   static SqlDialect fromScheme(String scheme) {
     final normalized = scheme.toLowerCase();
     if (normalized == 'mysql' || normalized == 'mariadb') {
       return SqlDialect.mysql;
     }
+    if (const <String>{'sqlserver', 'mssql', 'sqlsrv'}.contains(normalized)) {
+      return SqlDialect.sqlServer;
+    }
     return SqlDialect.postgres;
   }
+
+  /// Database selected when a URI omits the path.
+  String get defaultDatabase => switch (this) {
+        SqlDialect.postgres => 'postgres',
+        SqlDialect.sqlServer => 'master',
+        SqlDialect.mysql => '',
+      };
+
+  /// Name suggested for a profile parsed from a bare URI.
+  String get defaultProfileName => switch (this) {
+        SqlDialect.postgres => 'PostgreSQL Server',
+        SqlDialect.mysql => 'MySQL / MariaDB Server',
+        SqlDialect.sqlServer => 'SQL Server',
+      };
 }
 
 /// A SQL column as reported by the server catalogue.
@@ -623,8 +642,8 @@ class SqlConnectionProfile {
     return '${dialect.scheme}://$credentials$host:$port$dbPath$ssl';
   }
 
-  /// Best-effort parse of a standard PostgreSQL/MySQL URL. Unknown options are
-  /// ignored so the advanced form stays usable.
+  /// Best-effort parse of a standard PostgreSQL/MySQL/SQL Server URL. Unknown
+  /// options are ignored so the advanced form stays usable.
   static SqlConnectionProfile parse(
     String raw, {
     String? id,
@@ -665,7 +684,7 @@ class SqlConnectionProfile {
 
     var host = 'localhost';
     var port = dialect.defaultPort;
-    var database = dialect == SqlDialect.postgres ? 'postgres' : '';
+    var database = dialect.defaultDatabase;
 
     final slash = rest.indexOf('/');
     if (slash >= 0) {
@@ -685,7 +704,7 @@ class SqlConnectionProfile {
 
     return SqlConnectionProfile(
       id: id ?? DateTime.now().microsecondsSinceEpoch.toString(),
-      name: name ?? '${dialect.label} Server',
+      name: name ?? dialect.defaultProfileName,
       dialect: dialect,
       host: host,
       port: port,
@@ -774,15 +793,16 @@ class SqlConnectionProfile {
         legacy: true,
       );
     }
+    final dialect = SqlDialect.values.firstWhere(
+      (d) => d.name == dialectName,
+      orElse: () => SqlDialect.postgres,
+    );
     return SqlConnectionProfile(
       id: json['id'] as String? ?? '',
       name: json['name'] as String? ?? 'SQL Server',
-      dialect: SqlDialect.values.firstWhere(
-        (d) => d.name == dialectName,
-        orElse: () => SqlDialect.postgres,
-      ),
+      dialect: dialect,
       host: json['host'] as String? ?? 'localhost',
-      port: json['port'] as int? ?? 5432,
+      port: json['port'] as int? ?? dialect.defaultPort,
       database: json['database'] as String? ?? '',
       username: json['username'] as String? ?? '',
       password: json['password'] as String? ?? '',

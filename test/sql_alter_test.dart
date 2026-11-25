@@ -96,6 +96,80 @@ void main() {
     ]);
   });
 
+  test('SQL Server add uses brackets and MS_Description extended properties', () {
+    final statements = buildColumnAlterStatements(
+      dialect: SqlDialect.sqlServer,
+      db: 'library',
+      schema: 'dbo',
+      table: 'users',
+      change: SqlColumnChange.add(column),
+    );
+
+    expect(statements.first, startsWith('ALTER TABLE [library].[dbo].[users] '));
+    expect(
+      statements.first,
+      'ALTER TABLE [library].[dbo].[users] ADD [display name] VARCHAR(255) '
+      "NOT NULL DEFAULT 'anonymous';",
+    );
+    expect(statements, hasLength(3));
+    expect(statements[1], contains('sys.sp_dropextendedproperty'));
+    expect(statements[2], contains('sys.sp_addextendedproperty'));
+    expect(statements[2], contains(r"@value=N'User''s public name'"));
+  });
+
+  test('SQL Server edit emits sp_rename, ALTER COLUMN and default constraint',
+      () {
+    const original = SqlColumn(name: 'old', type: 'VARCHAR(50)', nullable: true);
+    const updated = SqlColumn(
+      name: 'new',
+      type: 'NVARCHAR(100)',
+      nullable: false,
+      defaultValue: '0',
+    );
+
+    final statements = buildColumnAlterStatements(
+      dialect: SqlDialect.sqlServer,
+      db: 'library',
+      schema: 'dbo',
+      table: 'users',
+      change: SqlColumnChange.edit(original, updated),
+    );
+
+    expect(
+      statements[0],
+      "EXEC sp_rename '[library].[dbo].[users].[old]', 'new', 'COLUMN';",
+    );
+    expect(
+      statements[1],
+      'ALTER TABLE [library].[dbo].[users] ALTER COLUMN [new] '
+      'NVARCHAR(100) NOT NULL;',
+    );
+    expect(statements[2], contains('sys.default_constraints'));
+    expect(
+      statements[3],
+      'ALTER TABLE [library].[dbo].[users] ADD CONSTRAINT [DF_users_new] '
+      'DEFAULT 0 FOR [new];',
+    );
+    expect(statements, hasLength(4));
+  });
+
+  test('SQL Server delete drops the default constraint before the column', () {
+    final statements = buildColumnAlterStatements(
+      dialect: SqlDialect.sqlServer,
+      db: 'library',
+      schema: 'dbo',
+      table: 'users',
+      change: SqlColumnChange.delete(column),
+    );
+
+    expect(statements, hasLength(2));
+    expect(statements.first, contains('sys.default_constraints'));
+    expect(
+      statements.last,
+      'ALTER TABLE [library].[dbo].[users] DROP COLUMN [display name];',
+    );
+  });
+
   test('delete quotes the column for the active dialect', () {
     final statements = buildColumnAlterStatements(
       dialect: SqlDialect.mysql,

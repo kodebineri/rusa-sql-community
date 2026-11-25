@@ -21,6 +21,28 @@ void main() {
     );
   });
 
+  test('capSqlStatement emits T-SQL OFFSET/FETCH for SQL Server', () {
+    expect(
+      capSqlStatement(
+        'SELECT * FROM books ORDER BY title;',
+        200,
+        offset: 400,
+        dialect: SqlDialect.sqlServer,
+      ),
+      'SELECT * FROM (\nSELECT * FROM books ORDER BY title\n) AS _rusa_limited\n'
+      'ORDER BY (SELECT NULL)\n'
+      'OFFSET 400 ROWS FETCH NEXT 201 ROWS ONLY',
+    );
+    expect(
+      capSqlStatement(
+        'UPDATE books SET rating = 4 WHERE id = 1;',
+        200,
+        dialect: SqlDialect.sqlServer,
+      ),
+      'UPDATE books SET rating = 4 WHERE id = 1',
+    );
+  });
+
   test('capSqlStatement leaves non-SELECT statements untouched', () {
     expect(
       capSqlStatement('UPDATE books SET rating = 4 WHERE id = 1;', 200),

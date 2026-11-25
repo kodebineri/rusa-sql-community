@@ -260,7 +260,7 @@ String _unquoteIdentifier(String identifier) {
 }
 
 final RegExp _stringLiteral =
-    RegExp(r"^(?:E|e)?'((?:[^']|'')*)'(?:\s*::[\w\s.\[\]\x22]+)?$");
+    RegExp(r"^(?:[EeNn])?'((?:[^']|'')*)'(?:\s*::[\w\s.\[\]\x22]+)?$");
 final RegExp _quotedLiteral = RegExp(r'^"((?:[^"]|"")*)"$');
 final RegExp _integerLiteral = RegExp(r'^(-?\d+)(?:\s*::[\w\s.\[\]]+)?$');
 final RegExp _numberLiteral =

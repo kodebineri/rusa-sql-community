@@ -103,8 +103,8 @@ Initial release.
 | Category | **Productivity** (the live listing's category; Tools is the alternative) |
 | Tags | Developer tools, Database, Productivity |
 | Contact email | `support@deveditortools.com` (monitored) |
-| Privacy policy URL | `https://github.com/kodebineri/rusa-community/blob/main/PRIVACY.md` |
-| Website | Optional: `https://github.com/kodebineri/rusa-community` |
+| Privacy policy URL | `https://github.com/kodebineri/rusasql/blob/main/PRIVACY.md` |
+| Website | Optional: `https://github.com/kodebineri/rusasql` |
 | Ads | No |
 | In-app purchases | No |
 | Target audience | **18+** (developer tool; keeps it out of Families) |
