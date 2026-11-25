@@ -26,6 +26,11 @@ class PostgresService extends SqlEngineBase {
   final SshTunnel? _tunnel;
 
   final Map<String, pg.Connection> _connections;
+
+  /// Databases whose columns/indexes have already been fetched. Names are
+  /// loaded first so the sidebar can appear quickly; details follow on demand.
+  final Set<String> _detailedDatabases = <String>{};
+
   bool _disposed = false;
 
   @override
@@ -188,6 +193,33 @@ class PostgresService extends SqlEngineBase {
   @override
   Future<void> reload() => _reloadCatalogue(details: true);
 
+  @override
+  Future<void> loadDatabase(String database) async {
+    final target = getDatabase(database);
+    if (_disposed || target == null) return;
+
+    if (target.schemas.isNotEmpty) {
+      if (_detailedDatabases.contains(database)) return;
+      await _loadDatabase(database, details: true);
+      if (!_disposed) {
+        _detailedDatabases.add(database);
+        notifyChanged();
+      }
+      return;
+    }
+
+    // Names first: the expanded tree is usable while metadata is still loading.
+    await _loadDatabase(database, details: false);
+    if (_disposed) return;
+    notifyChanged();
+    unawaited(_loadDatabase(database, details: true).then((_) {
+      if (!_disposed) {
+        _detailedDatabases.add(database);
+        notifyChanged();
+      }
+    }));
+  }
+
   /// Lists databases and (optionally) fills in table metadata.
   ///
   /// `connect()` uses `details: false` so the modal closes after a few cheap
@@ -212,6 +244,7 @@ class PostgresService extends SqlEngineBase {
 
       // The connected database is always populated; others load when opened.
       await _loadDatabase(profile.database, details: details);
+      if (details) _detailedDatabases.add(profile.database);
       notifyChanged();
     } catch (error) {
       reportError(error);
@@ -223,11 +256,13 @@ class PostgresService extends SqlEngineBase {
     final target = getDatabase(database);
     if (target == null || _disposed) return;
     try {
+      // pg_namespace, not information_schema.schemata: the information schema
+      // hides schemas the connected role has no privilege on, which makes a
+      // staging database look empty even though its tables are there.
       final schemaResult = await _execute(
-        "SELECT schema_name FROM information_schema.schemata "
-        "WHERE schema_name NOT IN ('pg_catalog', 'information_schema') "
-        "AND schema_name NOT LIKE 'pg_toast%' AND schema_name NOT LIKE 'pg_temp%' "
-        "ORDER BY schema_name",
+        'SELECT nspname FROM pg_catalog.pg_namespace '
+        "WHERE nspname <> 'information_schema' AND nspname !~ '^pg_' "
+        'ORDER BY nspname',
         database: database,
       );
       for (final row in schemaResult) {
@@ -252,9 +287,15 @@ class PostgresService extends SqlEngineBase {
   }) async {
     final schema = getSchema(database, schemaName);
     if (schema == null || _disposed) return;
+    // pg_class exposes every relation in the schema, including ones the
+    // connected role cannot read yet; information_schema.tables would hide them.
     final result = await _execute(
-      'SELECT table_name, table_type FROM information_schema.tables '
-      'WHERE table_schema = \$1 ORDER BY table_name',
+      'SELECT c.relname, '
+      "CASE WHEN c.relkind IN ('v', 'm') THEN 'VIEW' ELSE 'BASE TABLE' END "
+      'FROM pg_catalog.pg_class c '
+      'JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace '
+      "WHERE n.nspname = \$1 AND c.relkind IN ('r', 'p', 'v', 'm', 'f') "
+      'ORDER BY c.relname',
       parameters: <Object?>[schemaName],
       database: database,
     );
@@ -448,43 +489,37 @@ class PostgresService extends SqlEngineBase {
   ) async {
     final table = getTable(database, schemaName, tableName);
     if (table == null) return;
+    // Read the catalogue directly so column metadata is available even when
+    // the role cannot SELECT from the table. information_schema.columns hides
+    // those columns, leaving the Structure tab blank for staging users.
     final result = await _execute(
-      'SELECT column_name, data_type, is_nullable, column_default '
-      'FROM information_schema.columns '
-      'WHERE table_schema = \$1 AND table_name = \$2 '
-      'ORDER BY ordinal_position',
+      'SELECT a.attname, '
+      'pg_catalog.format_type(a.atttypid, a.atttypmod), '
+      "CASE WHEN a.attnotnull THEN 'NO' ELSE 'YES' END, "
+      'pg_catalog.pg_get_expr(d.adbin, d.adrelid), '
+      'pg_catalog.col_description(a.attrelid, a.attnum) '
+      'FROM pg_catalog.pg_attribute a '
+      'JOIN pg_catalog.pg_class c ON c.oid = a.attrelid '
+      'JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace '
+      'LEFT JOIN pg_catalog.pg_attrdef d '
+      '  ON d.adrelid = a.attrelid AND d.adnum = a.attnum '
+      'WHERE n.nspname = \$1 AND c.relname = \$2 '
+      'AND a.attnum > 0 AND NOT a.attisdropped '
+      'ORDER BY a.attnum',
       parameters: <Object?>[schemaName, tableName],
       database: database,
     );
-    final comments = <String, String>{};
-    try {
-      final commentRows = await _execute(
-        'SELECT a.attname, pg_catalog.col_description(a.attrelid, a.attnum) '
-        'FROM pg_catalog.pg_attribute a '
-        'WHERE a.attrelid = \$1::regclass AND a.attnum > 0 '
-        'AND NOT a.attisdropped',
-        parameters: <Object?>[_tableRef(schemaName, tableName)],
-        database: database,
-      );
-      for (final row in commentRows) {
-        final value = row[1]?.toString();
-        if (value != null && value.isNotEmpty) {
-          comments[row[0]?.toString() ?? ''] = value;
-        }
-      }
-    } catch (_) {
-      // Comments are optional metadata; keep the catalogue usable without them.
-    }
     final columns = <SqlColumn>[];
     for (final row in result) {
       final name = row[0]?.toString() ?? '';
+      final comment = row[4]?.toString();
       columns.add(
         SqlColumn(
           name: name,
           type: (row[1]?.toString() ?? 'text').toUpperCase(),
           nullable: row[2]?.toString().toUpperCase() == 'YES',
           defaultValue: row[3]?.toString(),
-          comment: comments[name],
+          comment: (comment == null || comment.isEmpty) ? null : comment,
         ),
       );
     }
@@ -492,35 +527,56 @@ class PostgresService extends SqlEngineBase {
       ..clear()
       ..addAll(columns);
 
+    String? identity;
     try {
       final pk = await _execute(
-        'SELECT a.attname FROM pg_index i '
-        'JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey) '
-        'WHERE i.indrelid = \$1::regclass AND i.indisprimary',
-        parameters: <Object?>['$_tableRef(schemaName, tableName)'],
+        'SELECT a.attname FROM pg_catalog.pg_index i '
+        'JOIN pg_catalog.pg_class c ON c.oid = i.indrelid '
+        'JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace '
+        'JOIN pg_catalog.pg_attribute a '
+        '  ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey) '
+        'WHERE n.nspname = \$1 AND c.relname = \$2 AND i.indisprimary '
+        'ORDER BY a.attname',
+        parameters: <Object?>[schemaName, tableName],
         database: database,
       );
       if (pk.isNotEmpty) {
-        final name = pk.first[0]?.toString() ?? 'id';
-        table.primaryKey = name;
-        for (final column in table.columns) {
-          if (column.name == name) {
-            // SqlColumn fields are final; rebuild the matching entry.
-            final index = table.columns.indexWhere((c) => c.name == name);
-            table.columns[index] = SqlColumn(
-              name: column.name,
-              type: column.type,
-              nullable: false,
-              isPrimaryKey: true,
-              defaultValue: column.defaultValue,
-              comment: column.comment,
-            );
-            break;
-          }
-        }
+        final name = pk.first[0]?.toString() ?? '';
+        if (name.isNotEmpty) identity = name;
       }
     } catch (_) {
-      // Tables without a primary key simply stay read-only in the UI.
+      // Fall back to a unique index below.
+    }
+
+    // A UNIQUE index is not a PRIMARY KEY, but a single-column unique index is
+    // still a usable row locator when the table has no primary key. Rows whose
+    // key is NULL simply do not get row actions. indnatts (total index columns)
+    // exists on older servers too and rejects composite/INCLUDE indexes.
+    if (identity == null || identity.isEmpty) {
+      try {
+        final unique = await _execute(
+          'SELECT a.attname FROM pg_catalog.pg_index i '
+          'JOIN pg_catalog.pg_class c ON c.oid = i.indrelid '
+          'JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace '
+          'JOIN pg_catalog.pg_attribute a '
+          '  ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0] '
+          'WHERE n.nspname = \$1 AND c.relname = \$2 '
+          'AND i.indisunique AND i.indisvalid AND NOT i.indisexclusion '
+          'AND i.indpred IS NULL AND i.indnatts = 1 '
+          'ORDER BY a.attname',
+          parameters: <Object?>[schemaName, tableName],
+          database: database,
+        );
+        identity = pickUniqueRowIdentity(
+          [for (final row in unique) row[0]?.toString() ?? ''],
+          table.columns,
+        );
+      } catch (_) {
+        // pg_indexes is tried as a second source in _loadIndexes below.
+      }
+    }
+    if (identity != null && identity.isNotEmpty) {
+      applyRowIdentity(table, table.columns, identity);
     }
   }
 
@@ -558,6 +614,22 @@ class PostgresService extends SqlEngineBase {
     table.indexes
       ..clear()
       ..addAll(indexes);
+
+    // Second chance: the pg_index lookup in _loadColumns can fail on a
+    // restricted server, while pg_indexes is still readable. A parsed
+    // single-column UNIQUE index is enough to make rows editable.
+    if (table.primaryKey.isEmpty) {
+      final identity = pickUniqueRowIdentity(
+        [
+          for (final index in indexes)
+            if (index.unique &&
+                !index.primary &&
+                index.columns.length == 1) ...index.columns,
+        ],
+        table.columns,
+      );
+      if (identity != null) applyRowIdentity(table, table.columns, identity);
+    }
   }
 
   /// Reads the partitions of a PostgreSQL partitioned table. Non-partitioned
@@ -688,12 +760,14 @@ class PostgresService extends SqlEngineBase {
     bool force = false,
   }) async {
     final stopwatch = Stopwatch()..start();
-    final target = getTable(db, schema, table);
-    if (target == null) return const SqlQueryResult();
-    // Make sure the database's schema tree exists before querying it.
-    if (getDatabase(db)!.schemas.isEmpty) {
-      await _loadDatabase(db, details: true);
+    var target = getTable(db, schema, table);
+    if (target == null) {
+      // The table cannot be in the mirror until its database has been loaded.
+      await loadDatabase(db);
+      target = getTable(db, schema, table);
+      if (target == null) return const SqlQueryResult();
     }
+    final loadedTable = target;
 
     final safeColumns = options.columns.trim().isEmpty ? '*' : options.columns;
     final where = options.where.trim().isEmpty ? '' : ' WHERE ${options.where}';
@@ -720,7 +794,7 @@ class PostgresService extends SqlEngineBase {
           .map(
             (row) => SqlRow.fromMap(
               _normalizeMap(row.toColumnMap()),
-              primaryKey: target.primaryKey,
+              primaryKey: loadedTable.primaryKey,
             ),
           )
           .toList();

@@ -120,7 +120,7 @@ class DocumentTreeView extends StatelessWidget {
                     ],
                   ),
                 ),
-                if (!readOnly)
+                if (!readOnly && row.id.isNotEmpty)
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [

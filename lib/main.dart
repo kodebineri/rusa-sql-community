@@ -1470,6 +1470,10 @@ class _CompassAppState extends State<CompassApp> {
                                     _isMobileSidebarOpen = false;
                                   });
                                 },
+                                onExpandDatabase: (db) async {
+                                  await databaseEngine.loadDatabase(db);
+                                  if (mounted) setState(() {});
+                                },
                                 onRefresh: () => setState(() {}),
                                 onCreateDatabase: (_) => _openCreateDb(),
                                 onCreateTable: (db, schema) =>

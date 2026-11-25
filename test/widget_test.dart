@@ -277,6 +277,41 @@ class _GatedImportEngine extends SampleSqlEngine {
   }
 }
 
+/// Host that can change the sidebar's selected schema without replacing the
+/// sidebar's Element, so `didUpdateWidget` (and its auto-expand) is exercised.
+class _SidebarHost extends StatefulWidget {
+  const _SidebarHost({
+    super.key,
+    required this.databases,
+    this.onExpandDatabase,
+  });
+
+  final List<SqlDatabase> databases;
+  final Future<void> Function(String db)? onExpandDatabase;
+
+  @override
+  State<_SidebarHost> createState() => _SidebarHostState();
+}
+
+class _SidebarHostState extends State<_SidebarHost> {
+  String? _selectedSchema;
+
+  void selectSchema(String? schema) => setState(() => _selectedSchema = schema);
+
+  @override
+  Widget build(BuildContext context) {
+    return CompassSidebar(
+      databases: widget.databases,
+      selectedDb: 'staging',
+      selectedSchema: _selectedSchema,
+      selectedTable: null,
+      onOpenTable: (_, __, ___) {},
+      onExpandDatabase: widget.onExpandDatabase,
+      onRefresh: () {},
+    );
+  }
+}
+
 void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues(<String, Object>{
@@ -2232,5 +2267,56 @@ void main() {
 
     expect(find.text('Partitions'), findsNothing);
     expect(find.text('Show DDL'), findsOneWidget);
+  });
+
+  testWidgets('expanding a live database loads its catalogue', (tester) async {
+    desktopSurface(tester);
+    final gate = Completer<void>();
+    final loaded = <String>[];
+    final staging = SqlDatabase('staging');
+
+    final hostKey = GlobalKey<_SidebarHostState>();
+    await tester.pumpWidget(
+      isolatedFrame(
+        _SidebarHost(
+          key: hostKey,
+          databases: <SqlDatabase>[staging],
+          onExpandDatabase: (db) async {
+            loaded.add(db);
+            await gate.future;
+            staging.schemas['public'] = SqlSchema(
+              'public',
+              <String, SqlTable>{
+                'orders': SqlTable(name: 'orders', schemaName: 'public'),
+              },
+            );
+          },
+        ),
+        size: const Size(1000.0, 700.0),
+        scrollable: false,
+      ),
+    );
+    await pumpFrame(tester);
+    expect(find.text('staging'), findsOneWidget);
+
+    await tester.tap(find.byWidgetPredicate(
+      (widget) =>
+          widget is CompassIconButton &&
+          widget.semanticLabel == 'Expand staging',
+    ));
+    await pumpFrame(tester);
+    expect(loaded, <String>['staging']);
+    expect(find.text('Loading schemas…'), findsOneWidget);
+
+    gate.complete();
+    await pumpFrame(tester);
+    await pumpFrame(tester);
+    expect(find.text('Loading schemas…'), findsNothing);
+    expect(find.text('public'), findsOneWidget);
+
+    // A new selection reopens the tree at the selected schema automatically.
+    hostKey.currentState!.selectSchema('public');
+    await pumpFrame(tester);
+    expect(find.text('orders'), findsOneWidget);
   });
 }

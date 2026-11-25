@@ -22,7 +22,8 @@ is async and reports through `onDataChanged` / `onError`.
 - `abstract class SqlEngineBase implements SqlEngine` — shared mirror implementation used by
   `SampleSqlEngine`, `PostgresService`, `MysqlService` and `SqlServerService`.
 - Public mirror: `List<SqlDatabase> databases`, `getDatabases()`, `getDatabase(name)`,
-  `getSchema(db, schema)`, `getTable(db, schema, table)`.
+  `getSchema(db, schema)`, `getTable(db, schema, table)`, `loadDatabase(name)` (loads a
+  database's schema/table catalogue on demand; a no-op for the sample engine).
 - Synchronous reads: `findRows(db, schema, table, SqlQueryOptions)` and
   `analyzeSchema(db, schema, table)`.
 - Async work: `loadRows`, `executeSql`, `insertRow`, `updateRow`, `deleteRow`, DDL
@@ -40,9 +41,10 @@ is async and reports through `onDataChanged` / `onError`.
 server databases (PostgreSQL opens a connection per database on demand; SQL Server uses a single
 connection with three-part `[db].[schema].[table]` names); MySQL/MariaDB exposes one database per
 schema named after the database. Every table has a mutable `primaryKey` (empty when the live catalogue
-reports no single-column primary key) and a `List<SqlColumn>`; `SqlRow` wraps a `Map` plus its
-string primary key. `SqlTable.canEdit` is false for views and tables without a primary key, so
-the UI hides row mutation controls for them.
+reports no usable single-column row identity) and a `List<SqlColumn>`; `SqlRow` wraps a `Map` plus its
+string primary key. Live services first look for a real primary key, then fall back to a single-column
+unique index (preferring one named `id`). `SqlTable.canEdit` is false for views and tables without that
+row identity; individual rows whose key value is NULL also have no row actions.
 
 ## `SampleSqlEngine` (`lib/services/sample_sql_engine.dart`)
 
@@ -125,8 +127,8 @@ behave the same everywhere:
   primary-key existence check per row and `UPDATE` for keepLast (with rollback on error).
   Identity columns are omitted from inserts. The sample engine applies the same rules in Dart.
 - `SqlImportResult` reports `written`, `skipped` and whether the table was `cleared`;
-  the dialog shows them as `summary`. Tables without a primary key are rejected
-  (`canEdit` is false).
+  the dialog shows them as `summary`. Tables without a usable row identity are
+  rejected (`canEdit` is false).
 - Every engine calls `onProgress(done, total)` after each row, including skipped
   duplicates. The sample engine yields every 25 rows so a large local import can
   repaint; live services already yield on each statement.
@@ -261,6 +263,12 @@ active section, view mode, query options).
 - Maintains one `postgres` connection per database (`_connectionFor`), opened on demand.
 - `reload()` is the full catalogue pass and preserves already-loaded tables while filling in
   metadata, so the background pass does not blank the sidebar.
+- Expanding another database in the sidebar calls `loadDatabase(db)`: schema/table names load
+  first, then columns/indexes/views in the background. Catalogue reads use `pg_namespace`,
+  `pg_class` and `pg_attribute` rather than `information_schema`, which hides schemas, tables
+  and columns the connected role has no privilege on and can make a staging server look empty.
+  Row identity comes from `pg_index` (no primary key means a single-column `UNIQUE` index is
+  used), with a second pass over `pg_indexes.indexdef` if that lookup is unavailable.
 - `loadRows` builds a `SELECT` with `WHERE`/`ORDER BY`/`LIMIT`/`OFFSET` from `SqlQueryOptions`;
   `executeSql` runs the typed statement; mutations replay to the server then `notifyChanged()`.
 - DDL uses `CREATE/DROP/ALTER TABLE`, `CREATE OR REPLACE VIEW`, index statements, and
@@ -274,8 +282,9 @@ active section, view mode, query options).
 - `static Future<MysqlService> connect(SqlConnectionProfile profile)`,
   `static Future<void> test(SqlConnectionProfile profile)`.
 - One schema per database named after the database; `_query` wraps the `mysql1` connection.
-- Uses the same fast-connect / background-detail pass as `PostgresService`, and mirrors tables,
-  columns, indexes, partitions and view definitions with the same async CRUD/DDL/query surface.
+- Uses the same fast-connect / background-detail pass as `PostgresService` (including
+  `loadDatabase` when another database is expanded), and mirrors tables, columns, indexes,
+  partitions and view definitions with the same async CRUD/DDL/query surface.
   Partition DDL uses `ALTER TABLE … ADD/DROP/REORGANIZE PARTITION`; HASH/KEY partitions cannot
   be renamed in place and the service surfaces that error verbatim.
 
@@ -292,14 +301,22 @@ active section, view mode, query options).
   a self-signed certificate, `require`/`strict`/`verify-full` → validated certificate.
 - Follows the same fast-connect / background-detail pass as the other live services. The
   catalogue is read from `sys.*` views and `INFORMATION_SCHEMA.COLUMNS`; all identifiers are
-  bracket-quoted and fully qualified as `[db].[schema].[table]`. Identity columns are tracked
-  and omitted from INSERTs. The service owns an optional `SshTunnel`, closed in `dispose()`.
+  bracket-quoted and fully qualified. `sys.*` reads are qualified as `[db].sys.*` so they keep
+  working for databases opened later via `loadDatabase` and after `executeSql` changes the
+  connection's current database. Tables are addressed as `[db].[schema].[table]`. Identity
+  columns are tracked and omitted from INSERTs. The service owns an optional `SshTunnel`,
+  closed in `dispose()`.
 - `loadRows` uses `ORDER BY … OFFSET n ROWS FETCH NEXT m ROWS ONLY`; `executeSql` issues `USE [db]`
   before the statement so unqualified names resolve against the selected database.
 - DDL uses `CREATE/DROP TABLE`, `CREATE VIEW` / `CREATE OR ALTER VIEW`, `sp_rename`, index
   statements, and `MS_Description` extended properties. **Partitioning is not exposed** — SQL
   Server configures it with partition functions and schemes, so the three partition methods
   throw a `StateError` pointing the user to the Query tab and the UI hides the Partitions tab.
+
+All three live services share `pickUniqueRowIdentity` / `applyRowIdentity` from
+`lib/services/database_engine.dart`: when a table has no primary key, a single-column unique index
+becomes its row identity. Partial and composite unique indexes are ignored. Rows whose key value is
+NULL cannot be targeted by `WHERE key = ?`, so their edit/clone/delete controls stay hidden.
 
 All three live services report driver failures through `reportError` (→ `onError`/`lastError`)
 and let the connection modal show the returned message. Never invent legacy Mongo-style error

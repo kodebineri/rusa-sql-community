@@ -283,12 +283,16 @@ connect popup).
 - Profiles with an `ssh` tunnel (`SshTunnelConfig`) make `connect()`/`test()` open the SSH
   session first; the drivers then dial the tunnel's loopback port, so the database host may be
   private to the SSH server. The tunnel is closed with the service.
-- `_handleConnectProfile(profile)` → `PostgresService.connect(profile)` or
-  `MysqlService.connect(profile)` (async), `databaseEngine = connected`, reset tabs to the
-  first database/schema/table, `onDataChanged → setState`, `onError → debugPrint`. `connect()`
-  only fetches catalogue names; the shell then starts `connected.reload()` unawaited to fill
-  in columns/indexes/views while the modal is already closed. The header close button is
-  disabled while the modal is connecting.
+- `_handleConnectProfile(profile)` → `PostgresService.connect(profile)`,
+  `MysqlService.connect(profile)` or `SqlServerService.connect(profile)` (async),
+  `databaseEngine = connected`, reset tabs to the first database/schema/table,
+  `onDataChanged → setState`, `onError → debugPrint`. `connect()` only fetches catalogue
+  names; the shell then starts `connected.reload()` unawaited to fill in columns/indexes/views
+  while the modal is already closed. Expanding a database that was not loaded at connect time
+  calls `CompassSidebar.onExpandDatabase` → `databaseEngine.loadDatabase(db)`. All three live
+  services implement it: names load first, then columns/keys/indexes in the background, and the
+  shell rebuilds when they arrive. The header close button is disabled while the modal is
+  connecting.
 - `_handleTestConnection(profile)` → dialect-specific `test(profile)`; the dialog shows
   "Connection successful" or the returned error without changing the active engine.
 - `_handleConnectSampleData()` → `SampleSqlEngine.instance.resetToDefaults()`, swap the

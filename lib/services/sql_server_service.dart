@@ -30,6 +30,9 @@ class SqlServerService extends SqlEngineBase {
   /// `db|schema|table` and filled during the catalogue pass.
   final Map<String, Set<String>> _identityColumns = <String, Set<String>>{};
 
+  /// Databases whose columns/keys/indexes have already been loaded.
+  final Set<String> _detailedDatabases = <String>{};
+
   bool _disposed = false;
 
   @override
@@ -146,6 +149,11 @@ class SqlServerService extends SqlEngineBase {
   static String _q(String identifier) =>
       '[${identifier.replaceAll(']', ']]')}]';
 
+  /// Qualifies a system catalog view with its database so metadata reads keep
+  /// working after `USE` in the Query tab or while expanding another database.
+  static String _sys(String database, String view) =>
+      '${_q(database)}.sys.$view';
+
   static String _literal(String text) =>
       "'${text.replaceAll("'", "''")}'";
 
@@ -187,6 +195,34 @@ class SqlServerService extends SqlEngineBase {
   @override
   Future<void> reload() => _reloadCatalogue(details: true);
 
+  @override
+  Future<void> loadDatabase(String database) async {
+    final target = getDatabase(database);
+    if (_disposed || target == null) return;
+
+    if (target.schemaList.isNotEmpty) {
+      if (_detailedDatabases.contains(database)) return;
+      await _loadDatabase(database, details: true);
+      if (!_disposed) {
+        _detailedDatabases.add(database);
+        notifyChanged();
+      }
+      return;
+    }
+
+    // Names first, then metadata in the background so the expanded tree is
+    // usable while columns, keys and indexes are still loading.
+    await _loadDatabase(database, details: false);
+    if (_disposed) return;
+    notifyChanged();
+    unawaited(_loadDatabase(database, details: true).then((_) {
+      if (!_disposed) {
+        _detailedDatabases.add(database);
+        notifyChanged();
+      }
+    }));
+  }
+
   Future<void> _reloadCatalogue({required bool details}) async {
     if (_disposed) return;
     try {
@@ -205,6 +241,7 @@ class SqlServerService extends SqlEngineBase {
           ),
       ]..removeWhere((db) => db.name.isEmpty);
       await _loadDatabase(_database, details: details);
+      if (details) _detailedDatabases.add(_database);
       notifyChanged();
     } catch (error) {
       reportError(error);
@@ -217,7 +254,7 @@ class SqlServerService extends SqlEngineBase {
     if (target == null || _disposed) return;
     try {
       final result = await _query(
-        "SELECT name FROM sys.schemas WHERE name NOT IN ('sys', "
+        "SELECT name FROM ${_sys(database, "schemas")} WHERE name NOT IN ('sys', "
         "'INFORMATION_SCHEMA') AND name NOT LIKE 'db_%' ORDER BY name",
       );
       for (final row in result.rows) {
@@ -243,8 +280,10 @@ class SqlServerService extends SqlEngineBase {
     final schema = getSchema(database, schemaName);
     if (schema == null || _disposed) return;
     final result = await _query(
-      "SELECT name, type_desc FROM sys.objects WHERE type IN ('U', 'V') "
-      'AND schema_id = SCHEMA_ID(@p0) ORDER BY name',
+      "SELECT name, type_desc FROM ${_sys(database, "objects")} "
+      "WHERE type IN ('U', 'V') "
+      'AND schema_id = (SELECT schema_id FROM ${_sys(database, "schemas")} '
+      'WHERE name = @p0) ORDER BY name',
       <Object?>[schemaName],
     );
     for (final row in result.rows) {
@@ -312,8 +351,8 @@ class SqlServerService extends SqlEngineBase {
     final objectRef = _tableRef(database, schemaName, tableName);
     try {
       final comments = await _query(
-        'SELECT c.name, ep.value FROM sys.columns c '
-        "LEFT JOIN sys.extended_properties ep ON ep.class = 1 "
+        'SELECT c.name, ep.value FROM ${_sys(database, "columns")} c '
+        'LEFT JOIN ${_sys(database, "extended_properties")} ep ON ep.class = 1 '
         'AND ep.major_id = c.object_id AND ep.minor_id = c.column_id '
         "AND ep.name = 'MS_Description' "
         'WHERE c.object_id = OBJECT_ID(@p0)',
@@ -333,12 +372,13 @@ class SqlServerService extends SqlEngineBase {
       // Descriptions are optional metadata.
     }
 
+    String? identity;
     try {
       final pk = await _query(
-        'SELECT c.name FROM sys.index_columns ic '
-        'JOIN sys.indexes i ON i.object_id = ic.object_id '
+        'SELECT c.name FROM ${_sys(database, "index_columns")} ic '
+        'JOIN ${_sys(database, "indexes")} i ON i.object_id = ic.object_id '
         'AND i.index_id = ic.index_id '
-        'JOIN sys.columns c ON c.object_id = ic.object_id '
+        'JOIN ${_sys(database, "columns")} c ON c.object_id = ic.object_id '
         'AND c.column_id = ic.column_id '
         'WHERE i.object_id = OBJECT_ID(@p0) AND i.is_primary_key = 1 '
         'ORDER BY ic.key_ordinal',
@@ -346,24 +386,50 @@ class SqlServerService extends SqlEngineBase {
       );
       if (pk.rows.isNotEmpty) {
         final name = pk.rows.first[0]?.toString() ?? '';
-        table.primaryKey = name;
-        final index = columns.indexWhere((c) => c.name == name);
-        if (index >= 0) {
-          columns[index] = columns[index].copyWith(
-            nullable: false,
-            isPrimaryKey: true,
-          );
-        }
+        if (name.isNotEmpty) identity = name;
       }
     } catch (_) {
-      // Tables without a primary key stay read-only in the UI.
+      // Fall back to a unique NOT NULL index below.
+    }
+
+    // A UNIQUE index is not a PRIMARY KEY, but a single-column unique index is
+    // still a usable row locator when the table has no primary key. Rows whose
+    // key is NULL simply do not get row actions.
+    if (identity == null || identity.isEmpty) {
+      try {
+        final unique = await _query(
+          'SELECT c.name FROM ${_sys(database, "indexes")} i '
+          'JOIN ${_sys(database, "index_columns")} ic '
+          '  ON ic.object_id = i.object_id AND ic.index_id = i.index_id '
+          'JOIN ${_sys(database, "columns")} c '
+          '  ON c.object_id = ic.object_id AND c.column_id = ic.column_id '
+          'WHERE i.object_id = OBJECT_ID(@p0) AND i.is_unique = 1 '
+          'AND i.is_primary_key = 0 AND i.is_disabled = 0 '
+          'AND ic.key_ordinal = 1 '
+          'AND NOT EXISTS ('
+          'SELECT 1 FROM ${_sys(database, "index_columns")} ic2 '
+          'WHERE ic2.object_id = i.object_id '
+          'AND ic2.index_id = i.index_id AND ic2.key_ordinal > 1) '
+          'ORDER BY i.name',
+          <Object?>[objectRef],
+        );
+        identity = pickUniqueRowIdentity(
+          [for (final row in unique.rows) row[0]?.toString() ?? ''],
+          columns,
+        );
+      } catch (_) {
+        // Tables without a usable row identity stay read-only in the UI.
+      }
+    }
+    if (identity != null && identity.isNotEmpty) {
+      applyRowIdentity(table, columns, identity);
     }
 
     final identities = <String>{};
     try {
       final identityResult = await _query(
-        'SELECT name FROM sys.columns WHERE object_id = OBJECT_ID(@p0) '
-        'AND is_identity = 1',
+        'SELECT name FROM ${_sys(database, "columns")} '
+        'WHERE object_id = OBJECT_ID(@p0) AND is_identity = 1',
         <Object?>[objectRef],
       );
       for (final row in identityResult.rows) {
@@ -414,11 +480,11 @@ class SqlServerService extends SqlEngineBase {
     if (table == null) return;
     final result = await _query(
       'SELECT i.name, c.name, i.is_unique, i.is_primary_key '
-      'FROM sys.indexes i '
-      'LEFT JOIN sys.index_columns ic ON i.object_id = ic.object_id '
-      'AND i.index_id = ic.index_id '
-      'LEFT JOIN sys.columns c ON c.object_id = ic.object_id '
-      'AND c.column_id = ic.column_id '
+      'FROM ${_sys(database, "indexes")} i '
+      'LEFT JOIN ${_sys(database, "index_columns")} ic '
+      '  ON i.object_id = ic.object_id AND i.index_id = ic.index_id '
+      'LEFT JOIN ${_sys(database, "columns")} c '
+      '  ON c.object_id = ic.object_id AND c.column_id = ic.column_id '
       'WHERE i.object_id = OBJECT_ID(@p0) AND i.name IS NOT NULL '
       'ORDER BY i.name, ic.key_ordinal',
       <Object?>['${_q(database)}.${_q(schemaName)}.${_q(tableName)}'],
@@ -454,15 +520,18 @@ class SqlServerService extends SqlEngineBase {
       final result = await _query(
         'SELECT fk.name, pc.name, rs.name, ro.name, rc.name, '
         'fk.update_referential_action_desc, fk.delete_referential_action_desc '
-        'FROM sys.foreign_keys fk '
-        'JOIN sys.foreign_key_columns fkc ON fkc.constraint_object_id = '
-        'fk.object_id '
-        'JOIN sys.columns pc ON pc.object_id = fkc.parent_object_id '
-        'AND pc.column_id = fkc.parent_column_id '
-        'JOIN sys.objects ro ON ro.object_id = fkc.referenced_object_id '
-        'JOIN sys.schemas rs ON rs.schema_id = ro.schema_id '
-        'JOIN sys.columns rc ON rc.object_id = fkc.referenced_object_id '
-        'AND rc.column_id = fkc.referenced_column_id '
+        'FROM ${_sys(database, "foreign_keys")} fk '
+        'JOIN ${_sys(database, "foreign_key_columns")} fkc '
+        '  ON fkc.constraint_object_id = fk.object_id '
+        'JOIN ${_sys(database, "columns")} pc '
+        '  ON pc.object_id = fkc.parent_object_id '
+        '  AND pc.column_id = fkc.parent_column_id '
+        'JOIN ${_sys(database, "objects")} ro '
+        '  ON ro.object_id = fkc.referenced_object_id '
+        'JOIN ${_sys(database, "schemas")} rs ON rs.schema_id = ro.schema_id '
+        'JOIN ${_sys(database, "columns")} rc '
+        '  ON rc.object_id = fkc.referenced_object_id '
+        '  AND rc.column_id = fkc.referenced_column_id '
         'WHERE fk.parent_object_id = OBJECT_ID(@p0) '
         'ORDER BY fk.name, fkc.constraint_column_id',
         <Object?>['${_q(database)}.${_q(schemaName)}.${_q(tableName)}'],
@@ -500,8 +569,9 @@ class SqlServerService extends SqlEngineBase {
       final result = await _query(
         'SELECT t.name, t.is_instead_of_trigger, te.type_desc, '
         'OBJECT_DEFINITION(t.object_id) '
-        'FROM sys.triggers t '
-        'JOIN sys.trigger_events te ON te.object_id = t.object_id '
+        'FROM ${_sys(database, "triggers")} t '
+        'JOIN ${_sys(database, "trigger_events")} te '
+        '  ON te.object_id = t.object_id '
         'WHERE t.parent_id = OBJECT_ID(@p0) ORDER BY t.name, te.type_desc',
         <Object?>['${_q(database)}.${_q(schemaName)}.${_q(tableName)}'],
       );
@@ -536,14 +606,20 @@ class SqlServerService extends SqlEngineBase {
     try {
       final result = await _query(
         'SELECT o.name, '
-        "STUFF((SELECT ', ' + p.name + ' ' + TYPE_NAME(p.user_type_id) "
-        'FROM sys.parameters p WHERE p.object_id = o.object_id '
+        "STUFF((SELECT ', ' + p.name + ' ' + t.name "
+        'FROM ${_sys(database, "parameters")} p '
+        'JOIN ${_sys(database, "types")} t '
+        '  ON t.user_type_id = p.user_type_id '
+        'WHERE p.object_id = o.object_id '
         "AND p.parameter_id > 0 FOR XML PATH('')), 1, 2, '') AS arguments, "
-        'TYPE_NAME(r.return_type_id) AS return_type, '
+        'rt.name AS return_type, '
         'OBJECT_DEFINITION(o.object_id) AS definition '
-        'FROM sys.objects o JOIN sys.schemas s ON s.schema_id = o.schema_id '
-        'LEFT JOIN sys.parameters r ON r.object_id = o.object_id '
-        'AND r.parameter_id = 0 '
+        'FROM ${_sys(database, "objects")} o '
+        'JOIN ${_sys(database, "schemas")} s ON s.schema_id = o.schema_id '
+        'LEFT JOIN ${_sys(database, "parameters")} r '
+        '  ON r.object_id = o.object_id AND r.parameter_id = 0 '
+        'LEFT JOIN ${_sys(database, "types")} rt '
+        '  ON rt.user_type_id = r.return_type_id '
         "WHERE s.name = @p0 AND o.type IN ('FN', 'IF', 'TF') "
         'ORDER BY o.name',
         <Object?>[schemaName],
@@ -582,13 +658,13 @@ class SqlServerService extends SqlEngineBase {
     try {
       final result = await _query(
         'SELECT p.partition_number, p.rows, pf.name, pf.type_desc '
-        'FROM sys.partitions p '
-        'JOIN sys.indexes i ON i.object_id = p.object_id '
+        'FROM ${_sys(database, "partitions")} p '
+        'JOIN ${_sys(database, "indexes")} i ON i.object_id = p.object_id '
         'AND i.index_id = p.index_id '
-        'LEFT JOIN sys.partition_schemes ps ON ps.data_space_id = '
-        'i.data_space_id '
-        'LEFT JOIN sys.partition_functions pf ON pf.function_id = '
-        'ps.function_id '
+        'LEFT JOIN ${_sys(database, "partition_schemes")} ps '
+        '  ON ps.data_space_id = i.data_space_id '
+        'LEFT JOIN ${_sys(database, "partition_functions")} pf '
+        '  ON pf.function_id = ps.function_id '
         'WHERE p.object_id = OBJECT_ID(@p0) AND p.index_id IN (0, 1) '
         'ORDER BY p.partition_number',
         <Object?>['${_q(database)}.${_q(schemaName)}.${_q(tableName)}'],

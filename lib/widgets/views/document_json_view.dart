@@ -190,7 +190,7 @@ class _DocumentJsonViewState extends State<DocumentJsonView> {
                     ],
                   ],
                 ),
-                if (!widget.readOnly)
+                if (!widget.readOnly && row.id.isNotEmpty)
                   Row(
                     children: [
                       if (widget.onCloneRow != null) ...[

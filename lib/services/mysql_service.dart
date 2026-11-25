@@ -25,6 +25,10 @@ class MysqlService extends SqlEngineBase {
 
   /// SSH jump host for this connection, when the profile uses one.
   final SshTunnel? _tunnel;
+
+  /// Databases whose columns/keys/indexes have already been loaded.
+  final Set<String> _detailedDatabases = <String>{};
+
   bool _disposed = false;
 
   @override
@@ -141,6 +145,34 @@ class MysqlService extends SqlEngineBase {
   @override
   Future<void> reload() => _reloadCatalogue(details: true);
 
+  @override
+  Future<void> loadDatabase(String database) async {
+    final target = getDatabase(database);
+    if (_disposed || target == null) return;
+
+    if (target.allTables.isNotEmpty) {
+      if (_detailedDatabases.contains(database)) return;
+      await _loadTables(database, details: true);
+      if (!_disposed) {
+        _detailedDatabases.add(database);
+        notifyChanged();
+      }
+      return;
+    }
+
+    // Names first, then metadata in the background so the expanded tree is
+    // usable while columns, keys and indexes are still loading.
+    await _loadTables(database, details: false);
+    if (_disposed) return;
+    notifyChanged();
+    unawaited(_loadTables(database, details: true).then((_) {
+      if (!_disposed) {
+        _detailedDatabases.add(database);
+        notifyChanged();
+      }
+    }));
+  }
+
   /// Lists databases and (optionally) fills in table metadata. See
   /// `PostgresService._reloadCatalogue` for why connect uses `details: false`.
   Future<void> _reloadCatalogue({required bool details}) async {
@@ -160,10 +192,9 @@ class MysqlService extends SqlEngineBase {
               }),
             ),
       ];
-      await _loadTables(
-        profile.database.isEmpty ? 'mysql' : profile.database,
-        details: details,
-      );
+      final connectedDb = profile.database.isEmpty ? 'mysql' : profile.database;
+      await _loadTables(connectedDb, details: details);
+      if (details) _detailedDatabases.add(connectedDb);
       notifyChanged();
     } catch (error) {
       reportError(error);
@@ -377,6 +408,7 @@ class MysqlService extends SqlEngineBase {
       ..clear()
       ..addAll(columns);
 
+    String? identity;
     final pk = await _query(
       "SELECT column_name FROM information_schema.key_column_usage "
       "WHERE table_schema = ? AND table_name = ? AND constraint_name = 'PRIMARY' "
@@ -384,20 +416,37 @@ class MysqlService extends SqlEngineBase {
       <Object?>[database, tableName],
     );
     if (pk.isNotEmpty) {
-      final name = pk.first[0]?.toString() ?? 'id';
-      table.primaryKey = name;
-      final index = table.columns.indexWhere((c) => c.name == name);
-      if (index >= 0) {
-        final column = table.columns[index];
-        table.columns[index] = SqlColumn(
-          name: column.name,
-          type: column.type,
-          nullable: false,
-          isPrimaryKey: true,
-          defaultValue: column.defaultValue,
-          comment: column.comment,
+      final name = pk.first[0]?.toString() ?? '';
+      if (name.isNotEmpty) identity = name;
+    }
+
+    // A UNIQUE index is not a PRIMARY KEY, but a single-column unique index is
+    // still a usable row locator when the table has no primary key. Rows whose
+    // key is NULL simply do not get row actions.
+    if (identity == null || identity.isEmpty) {
+      try {
+        final unique = await _query(
+          'SELECT k.column_name FROM information_schema.statistics k '
+          'JOIN ('
+          '  SELECT index_name FROM information_schema.statistics '
+          '  WHERE table_schema = ? AND table_name = ? AND non_unique = 0 '
+          '  GROUP BY index_name HAVING COUNT(*) = 1'
+          ') single ON single.index_name = k.index_name '
+          'WHERE k.table_schema = ? AND k.table_name = ? '
+          'AND k.non_unique = 0 AND k.index_name <> \'PRIMARY\' '
+          'ORDER BY k.index_name',
+          <Object?>[database, tableName, database, tableName],
         );
+        identity = pickUniqueRowIdentity(
+          [for (final row in unique) row[0]?.toString() ?? ''],
+          table.columns,
+        );
+      } catch (_) {
+        // Tables without a usable row identity stay read-only in the UI.
       }
+    }
+    if (identity != null && identity.isNotEmpty) {
+      applyRowIdentity(table, table.columns, identity);
     }
   }
 
@@ -533,11 +582,13 @@ class MysqlService extends SqlEngineBase {
     bool force = false,
   }) async {
     final stopwatch = Stopwatch()..start();
-    final target = getTable(db, schema, table);
-    if (target == null) return const SqlQueryResult();
-    if (getDatabase(db)?.allTables.isEmpty ?? true) {
-      await _loadTables(db, details: true);
+    var target = getTable(db, schema, table);
+    if (target == null) {
+      await loadDatabase(db);
+      target = getTable(db, schema, table);
+      if (target == null) return const SqlQueryResult();
     }
+    final loadedTable = target;
 
     final columns = options.columns.trim().isEmpty ? '*' : options.columns;
     final where = options.where.trim().isEmpty ? '' : ' WHERE ${options.where}';
@@ -557,7 +608,7 @@ class MysqlService extends SqlEngineBase {
           .map(
             (row) => SqlRow.fromMap(
               _normalizeMap(row.toColumnMap()),
-              primaryKey: target.primaryKey,
+              primaryKey: loadedTable.primaryKey,
             ),
           )
           .toList();

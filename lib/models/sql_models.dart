@@ -421,8 +421,9 @@ class SqlTable {
 
   /// True only when rows can be inserted/updated/deleted safely.
   ///
-  /// A table without a discovered single-column primary key has no stable row
-  /// identity in this client, so it is treated as read-only.
+  /// A table without a discovered single-column row identity — a primary key
+  /// or a single-column unique index — has no stable way to target one row in
+  /// this client, so it is treated as read-only.
   bool get canEdit => !isView && hasPrimaryKey;
 
   SqlColumn? column(String name) {

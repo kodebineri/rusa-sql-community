@@ -4,6 +4,57 @@ import '../utils/sql_query.dart';
 /// Reports import progress as `(rows processed, total rows)`.
 typedef SqlImportProgressCallback = void Function(int done, int total);
 
+/// Picks a fallback row identity from single-column unique index candidates.
+///
+/// Callers must only pass indexes that are unique, non-partial and made of one
+/// key column. A column named `id` wins; otherwise a `NOT NULL` candidate is
+/// preferred over a nullable one. Rows whose key value is NULL cannot be
+/// targeted by `WHERE key = ?`, so the row views hide their actions.
+String? pickUniqueRowIdentity(
+  List<String> candidates,
+  List<SqlColumn> columns,
+) {
+  String? idCandidate;
+  String? firstNotNull;
+  String? firstAny;
+  for (final candidate in candidates) {
+    if (candidate.trim().isEmpty) continue;
+    final index = columns.indexWhere(
+      (column) => column.name.toLowerCase() == candidate.toLowerCase(),
+    );
+    if (index < 0) continue;
+    final name = columns[index].name;
+    if (name.toLowerCase() == 'id') idCandidate ??= name;
+    if (!columns[index].nullable) firstNotNull ??= name;
+    firstAny ??= name;
+  }
+  return idCandidate ?? firstNotNull ?? firstAny;
+}
+
+/// Marks [name] as [table]'s row identity and updates the matching column.
+void applyRowIdentity(SqlTable table, List<SqlColumn> columns, String name) {
+  final index = columns.indexWhere(
+    (column) => column.name.toLowerCase() == name.toLowerCase(),
+  );
+  final key = index >= 0 ? columns[index].name : name;
+  table.primaryKey = key;
+
+  // Rows can be fetched before the catalogue finishes. Rebuild their ids from
+  // the discovered key so edit/delete target the right row without a reload.
+  for (var i = 0; i < table.rows.length; i++) {
+    final row = table.rows[i];
+    final value = row.data[key];
+    if (value != null) table.rows[i] = SqlRow(value.toString(), row.data);
+  }
+
+  if (index >= 0) {
+    columns[index] = columns[index].copyWith(
+      nullable: false,
+      isPrimaryKey: true,
+    );
+  }
+}
+
 /// Contract used by every data source in Rusa.
 ///
 /// Widgets read synchronously during `build()`, so live services mirror their
@@ -16,6 +67,13 @@ abstract class SqlEngine {
   SqlDatabase? getDatabase(String name);
   SqlSchema? getSchema(String db, String schema);
   SqlTable? getTable(String db, String schema, String table);
+
+  /// Loads the schema/table catalogue for [database] on demand.
+  ///
+  /// Live services only fetch the connected database while connecting, so the
+  /// sidebar calls this when another database is expanded. Engines that keep
+  /// every database in memory (the sample engine) treat it as a no-op.
+  Future<void> loadDatabase(String database);
 
   /// Synchronous read of the current mirror, after [loadRows].
   SqlQueryResult findRows(
@@ -208,6 +266,10 @@ abstract class SqlEngineBase implements SqlEngine {
   @override
   SqlSchema? getSchema(String db, String schema) =>
       getDatabase(db)?.schema(schema);
+
+  /// Local mirrors already contain every database; live services override this.
+  @override
+  Future<void> loadDatabase(String database) async {}
 
   @override
   SqlTable? getTable(String db, String schema, String table) =>

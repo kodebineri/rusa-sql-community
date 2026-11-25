@@ -250,7 +250,7 @@ class _DocumentTableViewState extends State<DocumentTableView> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                if (!widget.readOnly) ...[
+                if (!widget.readOnly && row.id.isNotEmpty) ...[
                   CompassIconButton(
                     svgString: CompassSvgIcons.pencil,
                     onTap: () => widget.onEditRow(row),

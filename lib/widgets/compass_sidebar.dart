@@ -25,6 +25,12 @@ class CompassSidebar extends StatefulWidget {
   final void Function(String db, String schema, String table) onOpenTable;
   final void Function(String db, String schema, String function)?
       onOpenFunction;
+
+  /// Loads a database's catalogue when it is first expanded. Live services
+  /// only fetch the connected database while connecting; the host resolves
+  /// this through the engine's `loadDatabase`.
+  final Future<void> Function(String db)? onExpandDatabase;
+
   final VoidCallback onRefresh;
 
   final ValueChanged<String>? onCreateDatabase;
@@ -43,6 +49,7 @@ class CompassSidebar extends StatefulWidget {
     required this.selectedTable,
     required this.onOpenTable,
     this.onOpenFunction,
+    this.onExpandDatabase,
     required this.onRefresh,
     this.onCreateDatabase,
     this.onCreateTable,
@@ -65,6 +72,9 @@ class _CompassSidebarState extends State<CompassSidebar> {
     'social_networks.public',
   };
 
+  /// Databases whose catalogue load is in flight, for the placeholder text.
+  final Set<String> _loadingDbs = <String>{};
+
   String _searchQuery = '';
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocus = FocusNode(debugLabel: 'sidebar-search');
@@ -81,10 +91,45 @@ class _CompassSidebarState extends State<CompassSidebar> {
     super.dispose();
   }
 
-  void _toggleDb(String db) {
+  @override
+  void didUpdateWidget(covariant CompassSidebar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final databasesChanged = !identical(widget.databases, oldWidget.databases);
+    final selectionChanged = widget.selectedDb != oldWidget.selectedDb ||
+        widget.selectedSchema != oldWidget.selectedSchema;
+    if (!databasesChanged && !selectionChanged) return;
+
+    // A new connection (or a newly selected table) should open the tree at the
+    // selected database/schema instead of showing only collapsed database rows.
+    final selectedDb = widget.selectedDb;
+    if (selectedDb == null ||
+        !widget.databases.any((db) => db.name == selectedDb)) {
+      return;
+    }
+    _expandedDbs.add(selectedDb);
+    final selectedSchema = widget.selectedSchema;
+    if (selectedSchema != null) {
+      _expandedSchemas.add('$selectedDb.$selectedSchema');
+    }
+  }
+
+  Future<void> _toggleDb(String db) async {
+    final expanding = !_expandedDbs.contains(db);
     setState(() {
       if (!_expandedDbs.remove(db)) _expandedDbs.add(db);
     });
+    if (!expanding) return;
+
+    final loader = widget.onExpandDatabase;
+    if (loader == null) return;
+    setState(() => _loadingDbs.add(db));
+    try {
+      await loader(db);
+    } catch (_) {
+      // The host reports catalogue failures through the engine's onError.
+    } finally {
+      if (mounted) setState(() => _loadingDbs.remove(db));
+    }
   }
 
   void _toggleSchema(String db, String schema) {
@@ -426,7 +471,9 @@ class _CompassSidebarState extends State<CompassSidebar> {
                       padding: const EdgeInsets.symmetric(
                           vertical: 4.0, horizontal: 8.0),
                       child: Text(
-                        'No schemas',
+                        _loadingDbs.contains(db.name)
+                            ? 'Loading schemas…'
+                            : 'No schemas',
                         style:
                             CompassTypography.caption(color: _theme.textMuted),
                       ),
@@ -568,7 +615,9 @@ class _CompassSidebarState extends State<CompassSidebar> {
                       padding: const EdgeInsets.symmetric(
                           vertical: 4.0, horizontal: 8.0),
                       child: Text(
-                        'No tables',
+                        _loadingDbs.contains(db.name)
+                            ? 'Loading tables…'
+                            : 'No tables',
                         style:
                             CompassTypography.caption(color: _theme.textMuted),
                       ),
