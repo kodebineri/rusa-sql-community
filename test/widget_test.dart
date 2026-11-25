@@ -1838,6 +1838,13 @@ void main() {
     expect(csv, findsOneWidget);
     expect(sql, findsOneWidget);
 
+    Finder iconFor(String svg) => find.byWidgetPredicate(
+          (widget) => widget is CompassSvg && widget.svgString == svg,
+        );
+    expect(iconFor(CompassSvgIcons.json), findsOneWidget);
+    expect(iconFor(CompassSvgIcons.csv), findsOneWidget);
+    expect(iconFor(CompassSvgIcons.sql), findsOneWidget);
+
     final jsonRect = tester.getRect(json);
     final csvRect = tester.getRect(csv);
     final sqlRect = tester.getRect(sql);

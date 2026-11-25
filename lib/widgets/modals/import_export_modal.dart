@@ -808,12 +808,14 @@ class _ImportExportModalState extends State<ImportExportModal> {
             id: 'json',
             title: 'JSON',
             description: 'Full row values, including nested maps and lists',
+            iconSvg: CompassSvgIcons.json,
             compact: compact,
           ),
           _formatCard(
             id: 'csv',
             title: 'CSV',
             description: 'Spreadsheet comma-separated columns',
+            iconSvg: CompassSvgIcons.csv,
             compact: compact,
           ),
           _formatCard(
@@ -822,6 +824,7 @@ class _ImportExportModalState extends State<ImportExportModal> {
             description: widget.mode == ImportExportMode.export
                 ? 'INSERT statements you can run in any SQL client'
                 : 'INSERT statements from a .sql dump or file',
+            iconSvg: CompassSvgIcons.sql,
             compact: compact,
           ),
         ];
@@ -897,11 +900,12 @@ class _ImportExportModalState extends State<ImportExportModal> {
     required String id,
     required String title,
     required String description,
+    required String iconSvg,
     bool compact = false,
   }) {
     final selected = _format == id;
     final icon = CompassSvg(
-      svgString: CompassSvgIcons.code,
+      svgString: iconSvg,
       size: 15.0,
       color: _theme.accent,
     );
