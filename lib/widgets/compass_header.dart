@@ -5,6 +5,7 @@ import '../theme/compass_theme.dart';
 import '../theme/compass_theme_presets.dart';
 import '../theme/compass_typography.dart';
 import '../icons/compass_svg_icons.dart';
+import '../icons/sql_dialect_icon.dart';
 import '../models/sql_models.dart';
 import 'compass_hover.dart';
 import 'compass_icon_button.dart';
@@ -186,12 +187,13 @@ class CompassHeader extends StatelessWidget {
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Container(
-                                width: 8.0,
-                                height: 8.0,
-                                decoration: BoxDecoration(
+                              Semantics(
+                                label: connection!.dialect.iconSemanticLabel,
+                                image: true,
+                                child: CompassSvg(
+                                  svgString: connection!.dialect.iconSvg,
+                                  size: 13.0,
                                   color: theme.accent,
-                                  shape: BoxShape.circle,
                                 ),
                               ),
                               const SizedBox(width: 6.0),

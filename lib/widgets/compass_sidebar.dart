@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../icons/compass_svg_icons.dart';
+import '../icons/sql_dialect_icon.dart';
 import '../models/sql_models.dart';
 import '../theme/compass_colors.dart';
 import '../theme/compass_density.dart';
@@ -21,6 +22,12 @@ class CompassSidebar extends StatefulWidget {
   final String? selectedDb;
   final String? selectedSchema;
   final String? selectedTable;
+
+  /// Dialect of the active session, used for the per-database engine mark.
+  ///
+  /// Null falls back to the generic database glyph, so the widget still works
+  /// when rendered without a connection (tests, onboarding previews).
+  final SqlDialect? dialect;
 
   final void Function(String db, String schema, String table) onOpenTable;
   final void Function(String db, String schema, String function)?
@@ -48,6 +55,7 @@ class CompassSidebar extends StatefulWidget {
     required this.selectedSchema,
     required this.selectedTable,
     required this.onOpenTable,
+    this.dialect,
     this.onOpenFunction,
     this.onExpandDatabase,
     required this.onRefresh,
@@ -471,10 +479,17 @@ class _CompassSidebarState extends State<CompassSidebar> {
                         expanded ? 'Collapse ${db.name}' : 'Expand ${db.name}',
                   ),
                   const SizedBox(width: 6.0),
-                  CompassSvg(
-                    svgString: CompassSvgIcons.database,
-                    size: 14.0,
-                    color: _theme.accent,
+                  Semantics(
+                    label: widget.dialect == null
+                        ? 'Database'
+                        : widget.dialect!.iconSemanticLabel,
+                    image: true,
+                    child: CompassSvg(
+                      svgString: widget.dialect?.iconSvg ??
+                          CompassSvgIcons.database,
+                      size: 14.0,
+                      color: _theme.accent,
+                    ),
                   ),
                   const SizedBox(width: 6.0),
                   Expanded(

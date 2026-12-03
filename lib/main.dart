@@ -1461,6 +1461,7 @@ class _CompassAppState extends State<CompassApp> {
                                 selectedDb: _selectedDbName,
                                 selectedSchema: _selectedSchemaName,
                                 selectedTable: _selectedTableName,
+                                dialect: _activeDialect,
                                 onOpenTable: (db, schema, table) {
                                   setState(() {
                                     _openTableTab(db, schema, table);

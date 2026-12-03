@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../icons/compass_svg_icons.dart';
+import '../../icons/sql_dialect_icon.dart';
 import '../../models/sql_models.dart';
 import '../../theme/compass_colors.dart';
 import '../../theme/compass_theme.dart';
@@ -682,20 +683,30 @@ class _ConnectionModalState extends State<ConnectionModal> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (selected) ...[
-              CompassSvg(
-                svgString: CompassSvgIcons.check,
-                size: 12.0,
-                color: _theme.accent,
+            Semantics(
+              label: dialect.iconSemanticLabel,
+              image: true,
+              child: CompassSvg(
+                svgString: dialect.iconSvg,
+                size: 13.0,
+                color: selected ? _theme.accent : _theme.textSecondary,
               ),
-              const SizedBox(width: 6.0),
-            ],
+            ),
+            const SizedBox(width: 6.0),
             Text(
               label,
               style: CompassTypography.bodyMedium(
                 color: selected ? _theme.accent : _theme.textSecondary,
               ),
             ),
+            if (selected) ...[
+              const SizedBox(width: 6.0),
+              CompassSvg(
+                svgString: CompassSvgIcons.check,
+                size: 12.0,
+                color: _theme.accent,
+              ),
+            ],
           ],
         ),
       ),
@@ -1401,11 +1412,33 @@ class _ConnectionModalState extends State<ConnectionModal> {
                     style: CompassTypography.header(color: _theme.textPrimary),
                   ),
                   const SizedBox(height: 2.0),
-                  Text(
-                    profile.legacy
-                        ? 'UNSUPPORTED — legacy profile'
-                        : '${profile.dialect.label} · ${profile.uri}',
-                    style: CompassTypography.monoSmall(color: _theme.textMuted),
+                  Row(
+                    children: [
+                      if (!profile.legacy) ...[
+                        Semantics(
+                          label: profile.dialect.iconSemanticLabel,
+                          image: true,
+                          child: CompassSvg(
+                            svgString: profile.dialect.iconSvg,
+                            size: 12.0,
+                            color: _theme.textMuted,
+                          ),
+                        ),
+                        const SizedBox(width: 5.0),
+                      ],
+                      Expanded(
+                        child: Text(
+                          profile.legacy
+                              ? 'UNSUPPORTED — legacy profile'
+                              : '${profile.dialect.label} · ${profile.uri}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: CompassTypography.monoSmall(
+                            color: _theme.textMuted,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),

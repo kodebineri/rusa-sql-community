@@ -199,7 +199,10 @@ in the repo — Flutter tooling only.
    SQL input parsing uses try/catch in the services. Keep it that way.
 10. **Icons are `CompassSvg` + `CompassSvgIcons.<name>`** (inline SVG string constants in
     `lib/icons/compass_svg_icons.dart`), never Material `Icon`. Add new ones as new
-    `static const String` SVG literals.
+    `static const String` SVG literals. The dialect marks (`postgresql`, `mysql`,
+    `sqlServer`) are reached through `SqlDialectIcon` (`lib/icons/sql_dialect_icon.dart`),
+    never referenced directly; SQL Server keeps its neutral DNA-helix glyph because
+    Microsoft's mark is not redistributable.
 11. **Theme:** colors come from `CompassTheme.of(context)` getters, which resolve the
     selected `CompassThemeVariant`'s `CompassPalette` (`lib/theme/compass_theme_presets.dart`:
     dark = `rainForestNight` (**default**), `dracula`, `tokyoNight`, `nightOwl`; light =

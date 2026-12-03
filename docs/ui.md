@@ -136,6 +136,29 @@ strings from `CompassSvgIcons` (no asset files, no Material `Icon`). The catalog
 `check`, `copy`, `pencil`, `trash`, `chevronDown`/`chevronUp` and `close`. Add new icons as
 new `static const String` SVG literals using `currentColor` for strokes.
 
+### Database dialect marks
+
+`CompassSvgIcons.postgresql` / `.mysql` / `.sqlServer` identify the engine. Never pick one
+directly: use the `SqlDialectIcon` extension (`lib/icons/sql_dialect_icon.dart`), which also
+supplies `iconSemanticLabel` for screen readers. Surfaces using it: the connection dialog's
+dialect chips and saved-profile rows, the header connection pill (replacing the old
+unlabelled status dot), and the sidebar's database rows (`CompassSidebar.dialect`, which
+falls back to the generic `database` glyph when null).
+
+- PostgreSQL and MySQL/MariaDB use those engines' published open-source marks
+  (simple-icons, CC0). The MySQL glyph also contains the "MySQL" wordmark, so its `viewBox`
+  is cropped to the dolphin alone — the wordmark is unreadable at chip size.
+- **SQL Server uses a neutral DNA-helix glyph**, not Microsoft's mark. Microsoft's logo (the
+  red/silver "dynamic grid") is trademarked and not redistributable, and Rusa is an
+  unaffiliated client that references SQL Server descriptively; a helix reads as a data
+  store without borrowing any vendor's logo. Do not replace it with the Microsoft SQL Server
+  logo — that would also contradict the non-affiliation stance in About / EULA / Privacy.
+
+All three were rasterised and checked at 11–48 px — update that check if you swap a glyph,
+since a valid-looking path can still vanish at chip size. The helix is deliberately
+stroke-based with a tight square `viewBox` (`2.5 2.5 19 19`) so it matches the visual weight
+of the two filled marks beside it.
+
 ## Typography and themes
 
 - `CompassTypography` factories: `title`, `header`, `bodyRegular`, `bodyMedium`, `caption`,
