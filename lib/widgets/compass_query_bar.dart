@@ -8,9 +8,9 @@ import '../theme/compass_theme.dart';
 import '../theme/compass_typography.dart';
 import '../utils/sql_duration.dart';
 import '../utils/sql_syntax_text_controller.dart';
+import 'compass_editable_text.dart';
 import 'compass_hover.dart';
 import 'compass_icon_button.dart';
-import 'compass_text_menu.dart';
 
 /// SQL query bar for a table.
 ///
@@ -442,7 +442,7 @@ class _CompassQueryBarState extends State<CompassQueryBar> {
   /// Material-free single-line editable text with a placeholder overlay.
   ///
   /// The placeholder stays in the tree (only its visibility toggles) so the
-  /// [EditableText] keeps its slot when the field changes between empty and
+  /// [CompassEditableText] keeps its slot when the field changes between empty and
   /// non-empty.
   Widget _buildEditable({
     required CompassTheme theme,
@@ -458,7 +458,6 @@ class _CompassQueryBarState extends State<CompassQueryBar> {
     final style =
         CompassTypography.monoRegular(color: theme.textPrimary, size: fontSize)
             .copyWith(fontFamily: 'JetBrains Mono');
-    final density = CompassDensity.of(context);
 
     return ValueListenableBuilder<TextEditingValue>(
       valueListenable: controller,
@@ -477,24 +476,18 @@ class _CompassQueryBarState extends State<CompassQueryBar> {
                 overflow: TextOverflow.ellipsis,
               ),
             ),
-            EditableText(
+            CompassEditableText(
               controller: controller,
               focusNode: focusNode,
+              anchorLink: anchorLink,
               style: style,
               cursorColor: theme.accent,
-              selectionColor: theme.accent.withValues(alpha: 0.4),
               backgroundCursorColor: theme.bgInput,
               keyboardType: keyboardType,
               maxLines: null,
               minLines: 1,
               onChanged: onChanged,
               onSubmitted: onSubmitted,
-              onTapOutside: (event) =>
-                  compassHandleTapOutside(event, focusNode),
-              contextMenuBuilder: compassTextContextMenuBuilderFor(
-                anchorLink,
-                density: density,
-              ),
             ),
           ],
         );

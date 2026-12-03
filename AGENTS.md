@@ -166,9 +166,9 @@ in the repo — Flutter tooling only.
    `CompassTheme` → manual `MediaQuery` → `Directionality` →
    `TapRegionSurface` → `Overlay(key: _overlayKey, initialEntries: [_shellEntry])`; the shell
    (`_buildShell`) is a `Stack` living inside that overlay (see `docs/architecture.md`). The
-   `TapRegionSurface` + `Overlay` exist so bare `EditableText` fields get tap-outside dismissal
-   for the custom copy/paste menu. `runApp(const DefaultTextEditingShortcuts(child: CompassApp()))`
-   is **load-bearing** — `CompassInput` uses bare `EditableText`, which loses
+   `TapRegionSurface` + `Overlay` exist so tap-outside dismissal reaches the custom copy/paste
+   menu. `runApp(const DefaultTextEditingShortcuts(child: CompassApp()))` is **load-bearing** —
+   `CompassInput` uses `CompassEditableText` (bare `EditableText`), which loses
    Backspace/arrows/Ctrl+C without it.
 2. **No external sample data.** Seed data comes only from the two root JSON files, mirrored as
    Dart literals inside `SampleSqlEngine.seedSampleData()` as `library` and `social_networks`
@@ -244,7 +244,17 @@ in the repo — Flutter tooling only.
     `contextMenuBuilder: compassTextContextMenuBuilderFor(link, density: …)` +
     `onTapOutside: compassHandleTapOutside`, and must be wrapped in a
     `CompositedTransformTarget(link: …)` carrying a matching `LayerLink` (otherwise the menu
-    opens in the window corner). Copy/paste do nothing at all without this.
+    opens in the window corner). Copy/paste do nothing at all without this. A bare `EditableText`
+    also has **no gesture handlers**: Flutter 3.50 puts tap/drag/long-press/right-click selection in
+    `TextSelectionGestureDetectorBuilder`, so every editable field uses `CompassEditableText`
+    (`lib/widgets/compass_editable_text.dart`) and the read-only values use `CompassSelectableText`;
+    do not replace either with a bare `EditableText`. `CompassEditableText` supplies a default
+    `theme.accent.withValues(alpha: 0.35)` selection highlight, so all inputs visibly highlight
+    selected text. The menu is offset from `EditableTextState.contextMenuAnchors` and content-sized
+    in the root overlay. Read-only document values use `CompassSelectableText`
+    (`lib/widgets/compass_selectable_text.dart`), a read-only `EditableText` wrapped in
+    `TextSelectionGestureDetectorBuilder` — the tree badge and leaf values, JSON body and table
+    cells are selectable/copyable; headers, keys and collapsed summaries stay plain `Text`.
 
 ## Known dead-ends / no-op code (don't "fix" silently, don't rely on)
 
@@ -291,5 +301,7 @@ in the repo — Flutter tooling only.
 | `CompassTheme`, `CompassThemeVariant` / `CompassPalette`, `CompassColors`, `CompassTypography`, `CompassDensity` | `lib/theme/` |
 | `CompassSvg`, `CompassSvgIcons` | `lib/icons/compass_svg_icons.dart` |
 | `CompassTextContextMenu`, `compassTextContextMenuBuilderFor`, `compassHandleTapOutside` | `lib/widgets/compass_text_menu.dart` |
+| `CompassEditableText` (editable fields with selection gestures + custom menu) | `lib/widgets/compass_editable_text.dart` |
+| `CompassSelectableText` (read-only, copyable document values), `.rich`, `_SpanTextController` | `lib/widgets/compass_selectable_text.dart` |
 | `JsonSyntaxTextController` (legacy JSON syntax colouring controller) | `lib/utils/json_syntax_text_controller.dart` |
 | Tests | `test/` (see `docs/testing.md`) |

@@ -2,7 +2,11 @@
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show PointerDeviceKind;
 
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride, TargetPlatform;
+import 'package:flutter/gestures.dart' show kPrimaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -26,7 +30,9 @@ import 'package:rusa_sql/widgets/collection_tab_bar.dart';
 import 'package:rusa_sql/widgets/compass_icon_button.dart';
 import 'package:rusa_sql/widgets/compass_progress_bar.dart';
 import 'package:rusa_sql/widgets/compass_query_bar.dart';
+import 'package:rusa_sql/widgets/compass_selectable_text.dart';
 import 'package:rusa_sql/widgets/compass_sidebar.dart';
+import 'package:rusa_sql/widgets/compass_text_menu.dart';
 import 'package:rusa_sql/widgets/modals/about_modal.dart';
 import 'package:rusa_sql/widgets/modals/compass_action_sheet.dart';
 import 'package:rusa_sql/widgets/modals/compass_modal.dart';
@@ -34,6 +40,7 @@ import 'package:rusa_sql/widgets/modals/column_modal.dart';
 import 'package:rusa_sql/widgets/modals/column_sql_confirmation_modal.dart';
 import 'package:rusa_sql/widgets/modals/connection_modal.dart';
 import 'package:rusa_sql/widgets/modals/import_export_modal.dart';
+import 'package:rusa_sql/widgets/modals/insert_document_modal.dart';
 import 'package:rusa_sql/widgets/modals/drop_partition_modal.dart';
 import 'package:rusa_sql/widgets/modals/onboarding_modal.dart';
 import 'package:rusa_sql/widgets/modals/partition_modal.dart';
@@ -448,6 +455,27 @@ void main() {
     expect(tabBar.activeIndex, 1);
     expect(tabBar.tabs.last.dbName, 'social_networks');
     expect(tabBar.tabs.last.tableName, 'users');
+    expect(find.byType(DocumentTableView), findsOneWidget);
+  });
+
+  testWidgets('sidebar can be resized by dragging its right edge', (
+    tester,
+  ) async {
+    desktopSurface(tester);
+    await pumpApp(tester);
+    await closeConnectionPopup(tester);
+
+    final handle = find.bySemanticsLabel('Resize sidebar');
+    expect(handle, findsOneWidget);
+
+    final before = tester.getRect(find.byType(CompassSidebar)).width;
+    // The drag recognizer consumes the first ~18 px as gesture slop.
+    await tester.drag(handle, const Offset(60.0, 0.0));
+    await pumpFrame(tester);
+    final after = tester.getRect(find.byType(CompassSidebar)).width;
+
+    expect(after, greaterThan(before + 30.0));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('sidebar search hides non-matching tables and functions', (
@@ -499,13 +527,14 @@ void main() {
     expect(label('posts'), findsOneWidget);
   });
 
-  testWidgets('table without a primary key shows Missing Primary Key', (
+  testWidgets('table without a primary key still offers Insert Row', (
     tester,
   ) async {
     await databaseEngine.createTable('library', 'public', 'no_pk');
     final table = databaseEngine.getTable('library', 'public', 'no_pk')!;
     table.primaryKey = '';
     expect(table.canEdit, isFalse);
+    expect(table.canInsert, isTrue);
     await databaseEngine.createView(
       'library',
       'public',
@@ -519,14 +548,69 @@ void main() {
 
     await tester.tap(find.text('no_pk').first);
     await pumpFrame(tester);
-    expect(find.text('Missing Primary Key'), findsOneWidget);
-    expect(find.text('Read-Only Table'), findsNothing);
-    expect(find.text('Insert Row'), findsNothing);
+    // Row edit/delete need a row identity, but inserting a new row does not.
+    expect(find.text('Insert Row'), findsOneWidget);
+    expect(find.text('Rows Not Editable'), findsOneWidget);
+    expect(find.text('Read-Only View'), findsNothing);
+
+    // The insert actually works on a keyless table.
+    await tester.tap(find.text('Insert Row').first);
+    await pumpFrame(tester);
+    await tester.tap(find.text('Insert').first);
+    await tester.pump();
+    await tester.pump();
+    expect(table.hasPrimaryKey, isFalse);
+    expect(table.rows, hasLength(1));
+    expect(table.rows.first.data, isNotEmpty);
 
     await tester.tap(find.text('read_only_view').first);
     await pumpFrame(tester);
+    // Views stay read-only: no insert affordance at all.
     expect(find.text('Read-Only View'), findsOneWidget);
-    expect(find.text('Missing Primary Key'), findsNothing);
+    expect(find.text('Insert Row'), findsNothing);
+    expect(find.text('Rows Not Editable'), findsNothing);
+  });
+
+  testWidgets('Insert Row prefills the selected table columns', (tester) async {
+    desktopSurface(tester);
+    await pumpApp(tester);
+    await closeConnectionPopup(tester);
+
+    await tester.tap(find.text('publishers').first);
+    await pumpFrame(tester);
+
+    await tester.tap(find.text('Insert Row').first);
+    await pumpFrame(tester);
+
+    final editor = tester.widget<EditableText>(
+      find
+          .descendant(
+            of: find.byType(InsertDocumentModal),
+            matching: find.byType(EditableText),
+          )
+          .first,
+    );
+    final template = editor.controller.text;
+    // The template mirrors `publishers`, not a generic fixed row.
+    expect(template, contains('"name"'));
+    expect(template, contains('"city"'));
+    expect(template, contains('"country"'));
+    expect(template, contains('"founded_year"'));
+    for (final foreign in const ['"title"', '"status"', '"created_at"']) {
+      expect(template, isNot(contains(foreign)), reason: foreign);
+    }
+
+    // Inserting it must not grow `publishers` with columns it does not have:
+    // SampleSqlEngine mirrors unknown keys into new columns.
+    await tester.tap(find.text('Insert').first);
+    await tester.pump();
+    await tester.pump();
+    final table = databaseEngine.getTable('library', 'public', 'publishers')!;
+    final names = table.columns.map((column) => column.name).toList();
+    expect(names, containsAll(<String>['name', 'city', 'country']));
+    expect(names, isNot(contains('title')));
+    expect(names, isNot(contains('status')));
+    expect(names, isNot(contains('created_at')));
   });
 
   testWidgets(
@@ -536,7 +620,7 @@ void main() {
       await pumpApp(tester);
       await closeConnectionPopup(tester);
 
-      expect(find.byType(DocumentTreeView), findsOneWidget);
+      expect(find.byType(DocumentTableView), findsOneWidget);
       expect(
         tester
             .getTopLeft(find.byKey(const ValueKey<String>('view-mode-table')))
@@ -574,7 +658,7 @@ void main() {
 
       await tester.tap(find.text('Rows'));
       await pumpFrame(tester);
-      expect(find.byType(DocumentTreeView), findsOneWidget);
+      expect(find.byType(DocumentTableView), findsOneWidget);
     },
   );
 
@@ -611,7 +695,7 @@ void main() {
     expect(find.text('Export Result'), findsWidgets);
     expect(find.text('Export Table "books"'), findsNothing);
     expect(
-      find.text('Will export the 2 currently matched rows.'),
+      find.text('Will export the 50 currently matched rows.'),
       findsOneWidget,
     );
   });
@@ -1128,7 +1212,7 @@ void main() {
 
     await tester.tap(find.text('Run'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Rows 1–2 of 2'), findsOneWidget);
+    expect(find.textContaining('Rows 1–50 of 50'), findsOneWidget);
   });
 
   testWidgets('SQL tab opens with no table and switches database', (
@@ -1271,7 +1355,7 @@ void main() {
     await pumpFrame(tester);
     await tester.tap(find.text('Run'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Rows 1–2 of 2'), findsOneWidget);
+    expect(find.textContaining('Rows 1–50 of 50'), findsOneWidget);
     expect(find.byKey(const Key('sql-database-dropdown')), findsOneWidget);
 
     // Switch to the table tab, then back: the buffer and result survive.
@@ -1310,7 +1394,7 @@ void main() {
       tester.widget<EditableText>(restored).controller.text,
       'SELECT title FROM books',
     );
-    expect(find.textContaining('Rows 1–2 of 2'), findsOneWidget);
+    expect(find.textContaining('Rows 1–50 of 50'), findsOneWidget);
     expect(find.text('Structure'), findsNothing);
   });
 
@@ -1383,6 +1467,55 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('table view columns can be resized by dragging a divider', (
+    tester,
+  ) async {
+    const size = Size(900.0, 600.0);
+    desktopSurface(tester);
+    final books = databaseEngine.getTable('library', 'public', 'books')!;
+    await tester.pumpWidget(
+      isolatedFrame(
+        SizedBox(
+          height: 360.0,
+          child: DocumentTableView(
+            table: books,
+            rows: books.rows,
+            onEditRow: (_) {},
+            onDeleteRow: (_, __) {},
+          ),
+        ),
+        size: size,
+      ),
+    );
+    await pumpFrame(tester);
+
+    final keys = books.columns.map((column) => column.name).toList();
+    for (var i = 0; i < keys.length; i++) {
+      final current = keys[i];
+      final next = i + 1 < keys.length ? keys[i + 1] : 'ACTIONS';
+      final handle = find.bySemanticsLabel('Resize $current column');
+      expect(handle, findsOneWidget, reason: 'missing handle for $current');
+
+      await tester.ensureVisible(handle);
+      await pumpFrame(tester);
+      final before = tester.getRect(find.text(next)).left -
+          tester.getRect(find.text(current)).left;
+
+      // Flutter's drag recognizer consumes the first ~18 px as gesture slop.
+      await tester.drag(handle, const Offset(60.0, 0.0));
+      await pumpFrame(tester);
+      final after = tester.getRect(find.text(next)).left -
+          tester.getRect(find.text(current)).left;
+
+      expect(
+        after,
+        greaterThan(before + 30.0),
+        reason: 'dragging the $current divider did not widen the column',
+      );
+    }
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('rows without a primary key hide the synthetic key',
       (tester) async {
@@ -1896,12 +2029,12 @@ void main() {
     await pumpFrame(tester);
     // The progress panel is up while serialization runs.
     expect(find.byKey(const Key('import-export-progress')), findsOneWidget);
-    expect(find.textContaining('Preparing 2 rows'), findsOneWidget);
+    expect(find.textContaining('Preparing 50 rows'), findsOneWidget);
 
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('import-export-progress')), findsNothing);
     expect(find.textContaining('INSERT INTO books'), findsOneWidget);
-    expect(find.text('Copied 2 rows to clipboard.'), findsOneWidget);
+    expect(find.text('Copied 50 rows to clipboard.'), findsOneWidget);
   });
 
   testWidgets('phone action sheet is capped to the viewport height', (
@@ -2325,5 +2458,260 @@ void main() {
     hostKey.currentState!.selectSchema('public');
     await pumpFrame(tester);
     expect(find.text('orders'), findsOneWidget);
+  });
+
+  testWidgets('document values are selectable in tree, JSON and table views',
+      (tester) async {
+    desktopSurface(tester);
+    await pumpApp(tester);
+    await closeConnectionPopup(tester);
+
+    // Tree leaf values are read-only fields, so drag/long-press selection and
+    // the custom copy menu work on them.
+    await tester.tap(find.byKey(const ValueKey<String>('view-mode-tree')));
+    await pumpFrame(tester);
+    final treeValue = find.descendant(
+      of: find.byType(DocumentTreeView),
+      matching: find.byWidgetPredicate(
+        (w) =>
+            w is EditableText &&
+            w.readOnly &&
+            w.controller.text.contains('The Silent Horizon'),
+      ),
+    );
+    expect(treeValue, findsOneWidget);
+    expect(tester.widget<EditableText>(treeValue).contextMenuBuilder, isNotNull);
+
+    // The read-only JSON body is a selectable field too.
+    await tester.tap(find.byKey(const ValueKey<String>('view-mode-json')));
+    await pumpFrame(tester);
+    final jsonValue = find.descendant(
+      of: find.byType(DocumentJsonView),
+      matching: find.byWidgetPredicate(
+        (w) =>
+            w is EditableText &&
+            w.readOnly &&
+            w.controller.text.contains('"title": "The Silent Horizon"'),
+      ),
+    );
+    expect(jsonValue, findsOneWidget);
+    expect(tester.widget<EditableText>(jsonValue).contextMenuBuilder, isNotNull);
+
+    // Table cells are no longer plain, unselectable Text widgets either.
+    await tester.tap(find.byKey(const ValueKey<String>('view-mode-table')));
+    await pumpFrame(tester);
+    final tableValue = find.descendant(
+      of: find.byType(DocumentTableView),
+      matching: find.byWidgetPredicate(
+        (w) =>
+            w is EditableText &&
+            w.readOnly &&
+            w.controller.text == 'The Silent Horizon',
+      ),
+    );
+    expect(tableValue, findsOneWidget);
+    expect(tester.widget<EditableText>(tableValue).contextMenuBuilder, isNotNull);
+  });
+
+  testWidgets('a selectable document value can be copied from the menu',
+      (tester) async {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    String? copied;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied = (call.arguments as Map<String, dynamic>)['text'] as String?;
+      }
+      return null;
+    });
+    addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Overlay(
+          initialEntries: [
+            OverlayEntry(
+              builder: (context) => CompassDensity.forWidth(
+                width: 800.0,
+                child: const MediaQuery(
+                  data: MediaQueryData(size: Size(800.0, 600.0)),
+                  child: CompassTheme(
+                    variant: CompassThemeVariant.defaultVariant,
+                    child: DefaultTextEditingShortcuts(
+                      child: Center(
+                        child: SizedBox(
+                          width: 400.0,
+                          child: CompassSelectableText(
+                            'copy me',
+                            style: TextStyle(fontSize: 14.0),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pump();
+
+    // Open the custom menu on the read-only field. Select all first so Copy
+    // is enabled, then reopen the menu and copy the whole value.
+    tester.state<EditableTextState>(find.byType(EditableText)).toggleToolbar();
+    await tester.pump();
+    final selectAll = find.text('Select all');
+    expect(selectAll, findsOneWidget, reason: 'the custom menu must be shown');
+    await tester.tap(selectAll);
+    await tester.pump();
+
+    tester.state<EditableTextState>(find.byType(EditableText)).toggleToolbar();
+    await tester.pump();
+    final copy = find.text('Copy');
+    expect(copy, findsOneWidget, reason: 'the custom menu must offer Copy');
+    await tester.tap(copy);
+    await tester.pump();
+
+    expect(copied, isNotNull);
+    expect(copied, 'copy me');
+  });
+
+  testWidgets('dragging across a selectable value highlights the text',
+      (tester) async {
+    // Flutter's test platform defaults to Android, where a mouse drag moves the
+    // caret instead of selecting a range. Drive the desktop gesture path the
+    // app actually uses on Windows/Linux/macOS.
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Overlay(
+          initialEntries: [
+            OverlayEntry(
+              builder: (context) => CompassDensity.forWidth(
+                width: 800.0,
+                child: const MediaQuery(
+                  data: MediaQueryData(size: Size(800.0, 600.0)),
+                  child: CompassTheme(
+                    variant: CompassThemeVariant.defaultVariant,
+                    child: DefaultTextEditingShortcuts(
+                      child: Center(
+                        child: SizedBox(
+                          width: 400.0,
+                          child: CompassSelectableText(
+                            'copy me please',
+                            style: TextStyle(fontSize: 24.0),
+                            maxLines: null,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final editable = find.byType(EditableText);
+    final rect = tester.getRect(editable);
+    final TextEditingController controller =
+        tester.widget<EditableText>(editable).controller;
+
+    final gesture = await tester.startGesture(
+      Offset(rect.left + 4.0, rect.center.dy),
+      kind: PointerDeviceKind.mouse,
+      buttons: kPrimaryButton,
+    );
+    await tester.pump();
+    await gesture.moveTo(Offset(rect.right - 4.0, rect.center.dy));
+    await tester.pump();
+    await gesture.up();
+    await tester.pump();
+
+    expect(controller.selection.isCollapsed, isFalse,
+        reason: 'dragging with the mouse must select a range');
+    expect(controller.selection.textInside(controller.text), 'copy me please');
+  });
+
+  testWidgets('the text context menu stays compact in the overlay',
+      (tester) async {
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Overlay(
+          initialEntries: [
+            OverlayEntry(
+              builder: (context) => CompassDensity.forWidth(
+                width: 800.0,
+                child: const MediaQuery(
+                  data: MediaQueryData(size: Size(800.0, 600.0)),
+                  child: CompassTheme(
+                    variant: CompassThemeVariant.defaultVariant,
+                    child: DefaultTextEditingShortcuts(
+                      child: Center(
+                        child: SizedBox(
+                          // Narrow on purpose: the JSON body is a multi-line
+                          // field, whose bottom edge is far from the selection.
+                          width: 90.0,
+                          child: CompassSelectableText(
+                            'copy me please',
+                            style: TextStyle(fontSize: 24.0),
+                            maxLines: null,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final editable = find.byType(EditableText);
+    tester.state<EditableTextState>(editable)
+        .selectAll(SelectionChangedCause.toolbar);
+    await tester.pump();
+    tester.state<EditableTextState>(editable).toggleToolbar();
+    await tester.pump();
+
+    final Rect menu = tester.getRect(find.byType(CompassTextContextMenu));
+    expect(menu.width, lessThan(250.0),
+        reason: 'four short rows must not stretch across the viewport');
+    expect(menu.height, lessThan(160.0),
+        reason: 'the menu must size to its rows, not the overlay');
+
+    // A multi-line field's bottom-left is far from the selected text (that is
+    // why the JSON view used to lose its menu). The menu must be offset to the
+    // selection anchor instead of to the field edge.
+    final anchors =
+        tester.state<EditableTextState>(editable).contextMenuAnchors;
+    final Offset fieldTopLeft = tester.getRect(editable).topLeft;
+    final Offset ownOffset = find
+        .ancestor(
+          of: find.byType(CompassTextContextMenu),
+          matching: find.byType(CompositedTransformFollower),
+        )
+        .evaluate()
+        .map((element) => (element.widget as CompositedTransformFollower).offset)
+        // Flutter's own wrapper cancels the field position with a negative
+        // offset; ours is the positive one.
+        .firstWhere((offset) => offset.dx >= 0.0 && offset.dy >= 0.0);
+    final Offset menuTopLeft = fieldTopLeft + ownOffset;
+    expect(menuTopLeft.dx, closeTo(anchors.primaryAnchor.dx - 8.0, 1.0));
+    expect(menuTopLeft.dy, closeTo(anchors.primaryAnchor.dy + 4.0, 1.0));
   });
 }

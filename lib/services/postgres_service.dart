@@ -871,8 +871,8 @@ class PostgresService extends SqlEngineBase {
   ) async {
     final target = getTable(db, schema, table);
     if (target == null) throw StateError('Unknown table: $table');
-    if (!target.canEdit) {
-      throw StateError('Table $table is read-only (no primary key).');
+    if (!target.canInsert) {
+      throw StateError('Table $table is a view and cannot be written to.');
     }
     final data = _denormalize(values);
     final keys = data.keys.toList();

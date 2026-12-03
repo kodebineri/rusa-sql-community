@@ -423,8 +423,19 @@ class SqlTable {
   ///
   /// A table without a discovered single-column row identity — a primary key
   /// or a single-column unique index — has no stable way to target one row in
-  /// this client, so it is treated as read-only.
+  /// this client, so its rows cannot be edited or deleted.
+  ///
+  /// Inserting does *not* need that identity: a new row is written, never
+  /// targeted. Use [canInsert] for that, and check [isView] to keep views
+  /// read-only.
   bool get canEdit => !isView && hasPrimaryKey;
+
+  /// True when a new row can be inserted.
+  ///
+  /// Unlike [canEdit], this does not require a primary key. A table with no
+  /// single-column row identity can still accept an INSERT; it just cannot
+  /// have individual rows edited or deleted afterwards.
+  bool get canInsert => !isView;
 
   SqlColumn? column(String name) {
     for (final column in columns) {

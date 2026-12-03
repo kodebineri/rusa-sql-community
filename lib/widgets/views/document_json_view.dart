@@ -9,6 +9,7 @@ import '../../theme/compass_density.dart';
 import '../../theme/compass_theme.dart';
 import '../../theme/compass_typography.dart';
 import '../compass_icon_button.dart';
+import '../compass_selectable_text.dart';
 import '../modals/compass_modal.dart';
 
 /// JSON rendering of table rows with inline editing.
@@ -267,12 +268,13 @@ class _DocumentJsonViewState extends State<DocumentJsonView> {
                       ],
                     ],
                   )
-                : Text(
+                : CompassSelectableText(
                     _encode(row.data),
                     style: CompassTypography.monoRegular(
                       color: _theme.textSecondary,
                       size: 12.0,
                     ),
+                    maxLines: null,
                   ),
           ),
         ],

@@ -5,6 +5,7 @@ import '../../icons/compass_svg_icons.dart';
 import '../../models/sql_models.dart';
 import '../../theme/compass_theme.dart';
 import '../../theme/compass_typography.dart';
+import '../../utils/sql_row_template.dart';
 import 'compass_modal.dart';
 
 /// Insert, edit or clone a row in a SQL table.
@@ -27,6 +28,15 @@ class InsertDocumentModal extends StatefulWidget {
   /// Name of the primary-key column, used for the generated key action.
   final String primaryKey;
 
+  /// The table the row belongs to.
+  ///
+  /// Its `columns` decide which keys the prefilled JSON contains, so the
+  /// template always matches the selected table (a `publishers` row offers
+  /// `name`/`city`/`country`, never `title`/`status`). Its `rows` supply valid
+  /// foreign-key references. When null the template falls back to the primary
+  /// key alone rather than inventing columns.
+  final SqlTable? table;
+
   /// Set by the duplicate action: [initialRow] is a copy of an existing row
   /// with a fresh primary key, which must be inserted as a new row.
   final bool isClone;
@@ -38,6 +48,7 @@ class InsertDocumentModal extends StatefulWidget {
     required this.onInsert,
     this.initialRow,
     this.primaryKey = 'id',
+    this.table,
     this.isClone = false,
   });
 
@@ -54,10 +65,15 @@ class _InsertDocumentModalState extends State<InsertDocumentModal> {
   String get _primaryKey =>
       widget.primaryKey.trim().isEmpty ? 'id' : widget.primaryKey.trim();
 
-  String _newId() {
-    final millis = DateTime.now().millisecondsSinceEpoch.toRadixString(16);
-    final random = DateTime.now().microsecondsSinceEpoch.remainder(0xfffff);
-    return '${millis.padLeft(8, '0')}${random.toRadixString(16).padLeft(5, '0')}';
+  String _newId() => generateRowId(_primaryKeyColumn, now: DateTime.now());
+
+  SqlColumn? get _primaryKeyColumn {
+    final table = widget.table;
+    if (table == null) return null;
+    for (final column in table.columns) {
+      if (column.name.toLowerCase() == _primaryKey.toLowerCase()) return column;
+    }
+    return null;
   }
 
   String _defaultText() {
@@ -69,12 +85,20 @@ class _InsertDocumentModalState extends State<InsertDocumentModal> {
         return initial.data.toString();
       }
     }
-    return _encoder.convert(<String, dynamic>{
-      _primaryKey: _newId(),
-      'title': 'New Entry',
-      'created_at': DateTime.now().toIso8601String(),
-      'status': 'active',
-    });
+    final table = widget.table;
+    Map<String, dynamic> template;
+    if (table == null) {
+      // Without catalogue columns the only honest key is the row identity;
+      // never invent `title`/`status` columns a table may not have.
+      template = <String, dynamic>{_primaryKey: _newId()};
+    } else {
+      template = buildRowTemplate(
+        columns: table.columns,
+        primaryKey: _primaryKey,
+        rows: table.rows,
+      );
+    }
+    return _encoder.convert(template);
   }
 
   @override
@@ -96,6 +120,23 @@ class _InsertDocumentModalState extends State<InsertDocumentModal> {
   void dispose() {
     _controller.dispose();
     super.dispose();
+  }
+
+  /// Renders the first few table columns as the empty-field hint, so the shape
+  /// of the JSON matches the selected table.
+  String _placeholder() {
+    final table = widget.table;
+    if (table == null || table.columns.isEmpty) {
+      return '{ "$_primaryKey": "..." }';
+    }
+    const shown = 3;
+    final keys = [
+      for (final column in table.columns.take(shown))
+        if (column.name.trim().isNotEmpty) '"${column.name}": "…"',
+    ];
+    final more = table.columns.length > shown ? ', …' : '';
+    if (keys.isEmpty) return '{ "$_primaryKey": "..." }';
+    return '{ ${keys.join(', ')}$more }';
   }
 
   void _submit() {
@@ -176,7 +217,7 @@ class _InsertDocumentModalState extends State<InsertDocumentModal> {
           minLinesAuto: false,
           autofocus: true,
           autoIndent: true,
-          placeholder: '{ "$_primaryKey": "...", "title": "..." }',
+          placeholder: _placeholder(),
           onChanged: (_) {
             if (_errorMsg != null) setState(() => _errorMsg = null);
           },

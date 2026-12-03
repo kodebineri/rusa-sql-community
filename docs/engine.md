@@ -44,7 +44,9 @@ schema named after the database. Every table has a mutable `primaryKey` (empty w
 reports no usable single-column row identity) and a `List<SqlColumn>`; `SqlRow` wraps a `Map` plus its
 string primary key. Live services first look for a real primary key, then fall back to a single-column
 unique index (preferring one named `id`). `SqlTable.canEdit` is false for views and tables without that
-row identity; individual rows whose key value is NULL also have no row actions.
+row identity, and `SqlTable.canInsert` is false only for views: a table with no primary key can still
+take an INSERT, it just cannot have individual rows targeted for edit or delete afterwards. Individual
+rows whose key value is NULL also have no row actions.
 
 ## `SampleSqlEngine` (`lib/services/sample_sql_engine.dart`)
 

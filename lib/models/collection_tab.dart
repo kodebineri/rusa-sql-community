@@ -51,7 +51,7 @@ class CollectionTab {
     required this.schemaName,
     required this.tableName,
     this.activeSection = 'rows',
-    this.docViewMode = 'tree',
+    this.docViewMode = 'table',
     this.isSqlTab = false,
     this.isFunctionTab = false,
     this.sqlText,

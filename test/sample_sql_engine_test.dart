@@ -28,10 +28,10 @@ void main() {
       'public',
       'users',
     )!;
-    expect(books.rows, hasLength(2));
+    expect(books.rows, hasLength(50));
     expect(books.primaryKey, 'id');
     expect(books.indexes.first.primary, isTrue);
-    expect(users.rows, hasLength(2));
+    expect(users.rows, hasLength(50));
     expect(
       databaseEngine.getDatabase('library')!.schemaList.single.name,
       'public',
@@ -212,6 +212,52 @@ void main() {
   });
 
   test(
+    'a table without a primary key accepts inserts but not row edits',
+    () async {
+      await databaseEngine.createTable('library', 'public', 'logs');
+      final logs = databaseEngine.getTable('library', 'public', 'logs')!;
+      logs.primaryKey = '';
+      expect(logs.canEdit, isFalse);
+      expect(logs.canInsert, isTrue);
+
+      final inserted = await databaseEngine.insertRow(
+        'library',
+        'public',
+        'logs',
+        <String, dynamic>{'message': 'started'},
+      );
+      expect(logs.rows, hasLength(1));
+      expect(logs.rows.first.data['message'], 'started');
+      // No row identity exists, so the row is not addressable.
+      expect(inserted.id, isEmpty);
+      // A synthetic `id` must not be invented for a keyless table.
+      expect(logs.rows.first.data.containsKey('id'), isFalse);
+
+      // Edit/delete still need a primary key and stay unavailable.
+      expect(
+        await databaseEngine.updateRow(
+          'library',
+          'public',
+          'logs',
+          inserted.id,
+          <String, dynamic>{'message': 'now'},
+        ),
+        isFalse,
+      );
+      expect(
+        await databaseEngine.deleteRow(
+          'library',
+          'public',
+          'logs',
+          inserted.id,
+        ),
+        isFalse,
+      );
+      expect(logs.rows.first.data['message'], 'started');
+    },
+  );
+
+  test(
     'insert, update and delete mutate the live table and reload restores it',
     () async {
       final books = databaseEngine.getTable('library', 'public', 'books')!;
@@ -223,9 +269,9 @@ void main() {
         'books',
         <String, dynamic>{'title': 'New Book', 'published_year': 2026},
       );
-      expect(books.rows, hasLength(3));
+      expect(books.rows, hasLength(51));
       expect(books.rows.first.id, inserted.id);
-      expect(books.rowCount, 3);
+      expect(books.rowCount, 51);
 
       expect(
         await databaseEngine.updateRow(
@@ -257,7 +303,7 @@ void main() {
         ),
         isFalse,
       );
-      expect(books.rows, hasLength(2));
+      expect(books.rows, hasLength(50));
 
       await databaseEngine.reload();
       expect(
@@ -317,11 +363,11 @@ void main() {
     final title = stats.firstWhere((stat) => stat.name == 'title');
     final year = stats.firstWhere((stat) => stat.name == 'published_year');
 
-    expect(title.totalValues, 2);
-    expect(title.distinctCount, 2);
+    expect(title.totalValues, 50);
+    expect(title.distinctCount, 50);
     expect(title.types.single.type, 'TEXT');
     expect(year.types.single.type, 'INTEGER');
-    expect(year.min, 2019);
+    expect(year.min, 1998);
     expect(year.max, 2022);
   });
 

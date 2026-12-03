@@ -7,6 +7,7 @@ import '../../theme/compass_density.dart';
 import '../../theme/compass_theme.dart';
 import '../../theme/compass_typography.dart';
 import '../compass_icon_button.dart';
+import '../compass_selectable_text.dart';
 
 /// Tabular rendering of table rows.
 ///
@@ -38,6 +39,28 @@ class DocumentTableView extends StatefulWidget {
 class _DocumentTableViewState extends State<DocumentTableView> {
   String? _sortCol;
   bool _sortAsc = true;
+
+  /// User-adjusted widths, keyed by column name. Default widths stay derived
+  /// from the catalogue so adding a new column needs no migration.
+  final Map<String, double> _columnWidths = <String, double>{};
+  String? _resizingKey;
+
+  static const double _minColumnWidth = 72.0;
+  static const double _maxColumnWidth = 600.0;
+
+  @override
+  void didUpdateWidget(covariant DocumentTableView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // A different table gets fresh widths; a catalogue refresh of the same
+    // table keeps whatever the user already resized.
+    if (oldWidget.table.name != widget.table.name ||
+        oldWidget.table.schemaName != widget.table.schemaName ||
+        oldWidget.table.isView != widget.table.isView) {
+      _columnWidths.clear();
+      _sortCol = null;
+      _resizingKey = null;
+    }
+  }
 
   CompassTheme get _theme => CompassTheme.of(context);
 
@@ -113,64 +136,36 @@ class _DocumentTableViewState extends State<DocumentTableView> {
                 bottom: BorderSide(color: _theme.border, width: 1.0),
               ),
             ),
-            child: Row(
+            child: Stack(
+              clipBehavior: Clip.none,
               children: [
-                Container(
-                  width: 48.0,
-                  alignment: Alignment.center,
-                  child: Text(
-                    '#',
-                    style: CompassTypography.monoBold(
-                        color: _theme.textMuted, size: 11.0),
-                  ),
-                ),
-                for (final key in allKeys)
-                  GestureDetector(
-                    onTap: () => setState(() {
-                      if (_sortCol == key) {
-                        _sortAsc = !_sortAsc;
-                      } else {
-                        _sortCol = key;
-                        _sortAsc = true;
-                      }
-                    }),
-                    child: Container(
-                      width: _widthFor(key),
-                      padding: const EdgeInsets.symmetric(horizontal: 12.0),
-                      child: Row(
-                        children: [
-                          Flexible(
-                            child: Text(
-                              key,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: _isPrimaryKey(key)
-                                  ? CompassTypography.monoBold(
-                                      color: _theme.accent, size: 11.0)
-                                  : CompassTypography.monoBold(
-                                      color: _theme.textPrimary, size: 11.0),
-                            ),
-                          ),
-                          const SizedBox(width: 4.0),
-                          CompassSvg(
-                            svgString: CompassSvgIcons.arrowUpDown,
-                            size: 11.0,
-                            color: _theme.textMuted,
-                          ),
-                        ],
+                Row(
+                  children: [
+                    Container(
+                      width: 48.0,
+                      alignment: Alignment.center,
+                      child: Text(
+                        '#',
+                        style: CompassTypography.monoBold(
+                            color: _theme.textMuted, size: 11.0),
                       ),
                     ),
-                  ),
-                Container(
-                  width: actionsWidth,
-                  padding: const EdgeInsets.symmetric(horizontal: 12.0),
-                  alignment: Alignment.centerRight,
-                  child: Text(
-                    'ACTIONS',
-                    style: CompassTypography.monoBold(
-                        color: _theme.textMuted, size: 10.0),
-                  ),
+                    for (final key in allKeys) _buildHeaderCell(key),
+                    Container(
+                      width: actionsWidth,
+                      padding: const EdgeInsets.symmetric(horizontal: 12.0),
+                      alignment: Alignment.centerRight,
+                      child: Text(
+                        'ACTIONS',
+                        style: CompassTypography.monoBold(
+                            color: _theme.textMuted, size: 10.0),
+                      ),
+                    ),
+                  ],
                 ),
+                // Handles live in their own layer above the header cells so a
+                // wide touch target is never covered by the next column.
+                ..._buildResizeHandles(allKeys, density),
               ],
             ),
           );
@@ -207,7 +202,123 @@ class _DocumentTableViewState extends State<DocumentTableView> {
     );
   }
 
-  double _widthFor(String key) => _isPrimaryKey(key) ? 220.0 : 160.0;
+  double _defaultWidthFor(String key) => _isPrimaryKey(key) ? 220.0 : 160.0;
+
+  double _widthFor(String key) =>
+      (_columnWidths[key] ?? _defaultWidthFor(key)).clamp(
+        _minColumnWidth,
+        _maxColumnWidth,
+      );
+
+  void _resizeColumn(String key, double delta) {
+    setState(() {
+      _columnWidths[key] = (_widthFor(key) + delta).clamp(
+        _minColumnWidth,
+        _maxColumnWidth,
+      );
+    });
+  }
+
+  Widget _buildHeaderCell(String key) {
+    final resizing = _resizingKey == key;
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => setState(() {
+        if (_sortCol == key) {
+          _sortAsc = !_sortAsc;
+        } else {
+          _sortCol = key;
+          _sortAsc = true;
+        }
+      }),
+      child: Container(
+        width: _widthFor(key),
+        padding: const EdgeInsets.symmetric(horizontal: 12.0),
+        decoration: BoxDecoration(
+          border: Border(
+            right: BorderSide(
+              color: resizing ? _theme.accent : _theme.border,
+              width: resizing ? 2.0 : 1.0,
+            ),
+          ),
+        ),
+        child: Row(
+          children: [
+            Flexible(
+              child: Text(
+                key,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: _isPrimaryKey(key)
+                    ? CompassTypography.monoBold(
+                        color: _theme.accent, size: 11.0)
+                    : CompassTypography.monoBold(
+                        color: _theme.textPrimary, size: 11.0),
+              ),
+            ),
+            const SizedBox(width: 4.0),
+            CompassSvg(
+              svgString: CompassSvgIcons.arrowUpDown,
+              size: 11.0,
+              color: _theme.textMuted,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// One handle per column, centred on its right edge. Keeping them in a layer
+  /// above the header cells means a 44 px touch target is never covered by the
+  /// next column.
+  List<Widget> _buildResizeHandles(List<String> keys, CompassDensity density) {
+    final handleWidth = density.isTouch ? density.minTapTarget : 12.0;
+    var left = 48.0;
+    final handles = <Widget>[];
+    for (final key in keys) {
+      left += _widthFor(key);
+      handles.add(
+        Positioned(
+          left: left - handleWidth / 2,
+          top: 0.0,
+          bottom: 0.0,
+          width: handleWidth,
+          child: _buildResizeHandle(key),
+        ),
+      );
+    }
+    return handles;
+  }
+
+  Widget _buildResizeHandle(String key) {
+    final resizing = _resizingKey == key;
+    return Semantics(
+      label: 'Resize $key column',
+      child: MouseRegion(
+        cursor: SystemMouseCursors.resizeColumn,
+        child: GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          // Swallow taps so grabbing the divider never sorts the column.
+          onTap: () {},
+          onHorizontalDragStart: (_) => setState(() => _resizingKey = key),
+          onHorizontalDragUpdate: (details) =>
+              _resizeColumn(key, details.delta.dx),
+          onHorizontalDragEnd: (_) => setState(() => _resizingKey = null),
+          onHorizontalDragCancel: () => setState(() => _resizingKey = null),
+          child: Container(
+            color: const Color(0x00000000),
+            alignment: Alignment.center,
+            child: Container(
+              width: 2.0,
+              height: 16.0,
+              color: resizing ? _theme.accent : _theme.border,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget _buildTableRow(
       SqlRow row, int index, List<String> allKeys, double actionsWidth) {
@@ -286,19 +397,20 @@ class _DocumentTableViewState extends State<DocumentTableView> {
           borderRadius: BorderRadius.circular(4.0),
           border: Border.all(color: _theme.greenBadgeBorder, width: 1.0),
         ),
-        child: Text(
+        child: CompassSelectableText(
           '$value',
           style: CompassTypography.monoBold(color: _theme.accent, size: 11.0),
-          overflow: TextOverflow.ellipsis,
         ),
       );
     }
     if (value == null) {
-      return Text('NULL',
-          style: CompassTypography.monoSmall(color: _theme.bsonNull));
+      return CompassSelectableText(
+        'NULL',
+        style: CompassTypography.monoSmall(color: _theme.bsonNull),
+      );
     }
     if (value is bool) {
-      return Text(
+      return CompassSelectableText(
         value.toString().toUpperCase(),
         style: CompassTypography.monoMedium(
           color: value ? _theme.accent : CompassColors.errorRed,
@@ -307,27 +419,26 @@ class _DocumentTableViewState extends State<DocumentTableView> {
       );
     }
     if (value is num) {
-      return Text(
+      return CompassSelectableText(
         value.toString(),
         style:
             CompassTypography.monoMedium(color: _theme.bsonNumber, size: 11.0),
       );
     }
     if (value is DateTime) {
-      return Text(
+      return CompassSelectableText(
         value.toIso8601String(),
         style: CompassTypography.monoMedium(color: _theme.bsonDate, size: 11.0),
-        overflow: TextOverflow.ellipsis,
       );
     }
     if (value is List) {
-      return Text(
+      return CompassSelectableText(
         '[${value.length} items]',
         style: CompassTypography.monoSmall(color: _theme.textMuted),
       );
     }
     if (value is Map) {
-      return Text(
+      return CompassSelectableText(
         '{ ... }',
         style: CompassTypography.monoSmall(color: _theme.textMuted),
       );
@@ -335,16 +446,14 @@ class _DocumentTableViewState extends State<DocumentTableView> {
     if (value is String &&
         RegExp(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$')
             .hasMatch(value)) {
-      return Text(
+      return CompassSelectableText(
         value,
         style: CompassTypography.monoMedium(color: _theme.bsonDate, size: 11.0),
-        overflow: TextOverflow.ellipsis,
       );
     }
-    return Text(
+    return CompassSelectableText(
       '$value',
       style: CompassTypography.bodyRegular(color: _theme.textSecondary),
-      overflow: TextOverflow.ellipsis,
     );
   }
 }

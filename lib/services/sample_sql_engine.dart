@@ -150,6 +150,274 @@ class SampleSqlEngine extends SqlEngineBase {
       },
     ];
 
+    String hexId(int n) => n.toRadixString(16).padLeft(3, '0');
+    String seedId(String prefix, int n) => '${prefix}${hexId(n)}';
+
+    const publisherCities = <(String, String, String, int)>[
+      ('Apex Academic Press', 'Boston', 'USA', 1985),
+      ('Vanguard Publishing House', 'London', 'UK', 2001),
+      ('Northwind Books', 'Seattle', 'USA', 1994),
+      ('Blue River Press', 'Portland', 'USA', 2008),
+      ('Silver Oak Publishing', 'Austin', 'USA', 2012),
+      ('Maple Leaf Editions', 'Toronto', 'Canada', 1999),
+      ('Harborlight Media', 'Sydney', 'Australia', 2005),
+      ('Cedar & Stone', 'Denver', 'USA', 2010),
+      ('Redwood Academic', 'San Francisco', 'USA', 1991),
+      ('Iron Gate Press', 'Chicago', 'USA', 1988),
+      ('Saffron House', 'Mumbai', 'India', 2003),
+      ('Lighthouse Books', 'Dublin', 'Ireland', 1997),
+      ('Summit Publishing', 'Zurich', 'Switzerland', 2006),
+      ('Orchid Lane Press', 'Singapore', 'Singapore', 2011),
+      ('Copper Canyon Media', 'Phoenix', 'USA', 2014),
+      ('Evergreen Editions', 'Vancouver', 'Canada', 2000),
+      ('Granite Peak Press', 'Edinburgh', 'UK', 1993),
+      ('Sunrise Academic', 'Tokyo', 'Japan', 2007),
+      ('Mosaic Books', 'Berlin', 'Germany', 1996),
+      ('Riverbend Publishing', 'Nashville', 'USA', 2013),
+      ('Open Plain Press', 'Amsterdam', 'Netherlands', 2004),
+      ('Cloud Nine Media', 'Auckland', 'New Zealand', 2015),
+      ('Paper Trail Books', 'Melbourne', 'Australia', 2009),
+      ('Golden Quill', 'Cape Town', 'South Africa', 2002),
+      ('Stonebridge Press', 'Oslo', 'Norway', 1998),
+      ('Bright Harbor', 'Lisbon', 'Portugal', 2016),
+      ('Elm Street Publishing', 'Boston', 'USA', 1990),
+      ('Fjord Editions', 'Stockholm', 'Sweden', 2001),
+      ('Prairie House', 'Calgary', 'Canada', 2017),
+      ('Delta Press', 'New Orleans', 'USA', 1995),
+      ('Crescent Moon Books', 'Istanbul', 'Turkey', 2008),
+      ('Banyan Tree Publishing', 'Bangalore', 'India', 2010),
+      ('Polar Star Media', 'Helsinki', 'Finland', 2003),
+      ('Oakwood Academic', 'Oxford', 'UK', 1987),
+      ('Sierra Vista Press', 'Madrid', 'Spain', 2012),
+      ('Coral Reef Books', 'Miami', 'USA', 2018),
+      ('Windmill Editions', 'Rotterdam', 'Netherlands', 1999),
+      ('Highland Press', 'Glasgow', 'UK', 2006),
+      ('Desert Bloom Publishing', 'Dubai', 'UAE', 2014),
+      ('Willow Creek Books', 'Portland', 'USA', 2011),
+      ('Mariner House', 'Halifax', 'Canada', 2004),
+      ('Amber Road Press', 'Prague', 'Czech Republic', 2009),
+      ('Snowcap Publishing', 'Reykjavik', 'Iceland', 2015),
+      ('Indigo Ink', 'Seoul', 'South Korea', 2007),
+      ('Terracotta Books', 'Rome', 'Italy', 1992),
+      ('Juniper Press', 'Boulder', 'USA', 2013),
+      ('Seabreeze Editions', 'Auckland', 'New Zealand', 2016),
+      ('Compass Point Publishing', 'San Diego', 'USA', 2005),
+    ];
+    for (var i = publishers.length; i < 50; i++) {
+      final meta = publisherCities[i % publisherCities.length];
+      publishers.add(<String, dynamic>{
+        'id': seedId('60c72b2f9b1d8b0015f8c', i),
+        'name': i < publisherCities.length
+            ? meta.$1
+            : '${meta.$1} ${i - publisherCities.length + 2}',
+        'city': meta.$2,
+        'country': meta.$3,
+        'founded_year': meta.$4 + (i ~/ publisherCities.length),
+      });
+    }
+
+    const genreSeeds = <(String, String)>[
+      ('Science Fiction', 'Speculative fiction dealing with imaginative and futuristic concepts.'),
+      ('Mystery', 'Fiction revolving around the solution of a crime or secrets.'),
+      ('Technology', 'Non-fiction works discussing computing, artificial intelligence, and software.'),
+      ('History', 'Accounts and analysis of past events and civilizations.'),
+      ('Biography', 'Life stories of notable people and their impact.'),
+      ('Fantasy', 'Fiction with magical elements and imagined worlds.'),
+      ('Philosophy', 'Works exploring fundamental questions about existence and knowledge.'),
+      ('Psychology', 'Studies of mind, behavior, and human experience.'),
+      ('Business', 'Books about management, strategy, and entrepreneurship.'),
+      ('Science', 'Non-fiction covering natural and physical sciences.'),
+      ('Poetry', 'Literary work expressing ideas through rhythm and style.'),
+      ('Travel', 'Guides and narratives about places and journeys.'),
+      ('Health', 'Books on wellness, medicine, and healthy living.'),
+      ('Education', 'Works about teaching, learning, and pedagogy.'),
+      ('Art', 'Books exploring visual arts, design, and creativity.'),
+      ('Cooking', 'Recipes, techniques, and food culture.'),
+      ('Politics', 'Analysis of governance, policy, and civic life.'),
+      ('Economics', 'Works on markets, trade, and economic systems.'),
+      ('Mathematics', 'Books covering mathematical concepts and applications.'),
+      ('Engineering', 'Practical and theoretical works on engineering disciplines.'),
+      ('Law', 'Books about legal systems, rights, and regulation.'),
+      ('Religion', 'Works on faith, spirituality, and religious traditions.'),
+      ('Sports', 'Books about athletic competition and fitness.'),
+      ('Music', 'Works on musical theory, history, and performance.'),
+      ('Drama', 'Plays and works written for theatrical performance.'),
+      ('Romance', 'Fiction focused on relationships and emotional journeys.'),
+      ('Thriller', 'Suspenseful fiction with tension and high stakes.'),
+      ('Horror', 'Fiction intended to evoke fear or unease.'),
+      ('Adventure', 'Fiction centered on exciting journeys and challenges.'),
+      ('Humor', 'Works intended to entertain and amuse.'),
+      ('Self-Help', 'Books offering personal development guidance.'),
+      ('Reference', 'Informational works for quick lookup and facts.'),
+      ('Comics', 'Illustrated sequential art and graphic storytelling.'),
+      ('Young Adult', 'Fiction written for adolescent readers.'),
+      ('Children', 'Books created for young readers.'),
+      ('Classics', 'Enduring works of recognized literary merit.'),
+      ('Short Stories', 'Collections of brief fictional narratives.'),
+      ('Essays', 'Short nonfiction works expressing an author’s perspective.'),
+      ('Journalism', 'Reported nonfiction about current events and issues.'),
+      ('Anthropology', 'Studies of human societies and cultures.'),
+      ('Sociology', 'Works examining social behavior and institutions.'),
+      ('Environment', 'Books about nature, ecology, and sustainability.'),
+      ('Gardening', 'Guides to growing and caring for plants.'),
+      ('Photography', 'Works on photographic technique and visual storytelling.'),
+      ('Architecture', 'Books about building design and the built environment.'),
+      ('Film', 'Works on cinema history, theory, and production.'),
+      ('Gaming', 'Books about games, game design, and play culture.'),
+      ('True Crime', 'Non-fiction accounts of real crimes and investigations.'),
+      ('Memoir', 'Personal accounts drawn from the author’s life.'),
+      ('Parenting', 'Books about raising and supporting children.'),
+    ];
+    for (var i = genres.length; i < 50; i++) {
+      final seed = genreSeeds[i % genreSeeds.length];
+      genres.add(<String, dynamic>{
+        'id': seedId('60c72b2f9b1d8b0015f8d', i),
+        'name': i < genreSeeds.length ? seed.$1 : '${seed.$1} ${i - genreSeeds.length + 2}',
+        'description': seed.$2,
+      });
+    }
+
+    const bookSeeds = <(String, String, int, double, int)>[
+      ('The Silent Horizon', 'Elena Rostova', 2019, 4.5, 4),
+      ('Algorithms of the Mind', 'Dr. Marcus Vance', 2022, 4.8, 2),
+      ('The Last Cartographer', 'Hannah Cole', 2018, 4.2, 6),
+      ('Beneath the Iron Sky', 'Julian Park', 2016, 4.1, 3),
+      ('Practical Data Thinking', 'Nora Patel', 2020, 4.6, 5),
+      ('Echoes of the Archive', 'Miriam Stone', 2014, 4.0, 2),
+      ('The Glass Meridian', 'Owen Hart', 2011, 3.9, 4),
+      ('Networks and Neurons', 'Dr. Lina Zhou', 2020, 4.7, 3),
+      ('A Quiet Grammar of Cities', 'Samuel Reed', 2009, 4.3, 1),
+      ('The Seventh Lantern', 'Priya Nandakumar', 2017, 4.4, 5),
+      ('Code and Consequence', 'Ibrahim Diallo', 2020, 4.5, 7),
+      ('The Orchard Keeper’s Almanac', 'Tessa Bloom', 2005, 3.8, 2),
+      ('Signals in the Dust', 'Rafael Mendes', 2013, 4.1, 4),
+      ('The Long Computation', 'Ada Whitfield', 2001, 4.0, 3),
+      ('Margin Notes on Reality', 'Victor Hale', 2008, 3.7, 2),
+      ('The Amber Observatory', 'Claire Fontaine', 2015, 4.2, 6),
+      ('Systems of Small Things', 'Kenji Mori', 2019, 4.6, 5),
+      ('The Paper Kingdom', 'Lucia Ferrer', 2003, 3.9, 2),
+      ('Before the First Query', 'Harold Finch', 1998, 4.1, 1),
+      ('The River Between Tables', 'Anika Bose', 2012, 4.3, 4),
+      ('Fault Lines and Footnotes', 'Graham Pierce', 2007, 3.8, 3),
+      ('The Cobalt Archive', 'Sofia Marin', 2016, 4.4, 5),
+      ('Learning in Loops', 'Darius Kim', 2020, 4.5, 8),
+      ('The Clockmaker’s Paradox', 'Evelyn Shaw', 2000, 4.0, 2),
+      ('Maps of Unseen Rooms', 'Noah Bennett', 2018, 4.2, 3),
+      ('The Practical Philosopher', 'Helena Voss', 2006, 3.9, 2),
+      ('Index of Forgotten Stars', 'Mateo Cruz', 2014, 4.1, 4),
+      ('Small Bets, Big Systems', 'Rina Kapoor', 2020, 4.7, 6),
+      ('The Winter Schema', 'Lars Ekberg', 2010, 3.8, 1),
+      ('Letters from the Edge Node', 'June Park', 2017, 4.3, 3),
+      ('The Stone and the Signal', 'Peter Okafor', 2004, 4.0, 2),
+      ('Designing for Quiet', 'Maya Ellison', 2019, 4.6, 5),
+      ('The Ninth Migration', 'Isabel Rocha', 2011, 4.1, 4),
+      ('A Field Guide to Errors', 'Tomás Rivera', 2013, 3.9, 3),
+      ('The Infinite Ledger', 'Beatrice Holt', 1999, 4.2, 2),
+      ('Threads of the Old Network', 'Yusuf Demir', 2008, 4.0, 3),
+      ('The Calm Refactor', 'Sienna Brooks', 2020, 4.8, 7),
+      ('Under the Cedar Index', 'Arthur Lane', 2002, 3.7, 2),
+      ('The Geometry of Rain', 'Naomi Sato', 2015, 4.4, 4),
+      ('Notes from a Reliable System', 'Omar Haddad', 2018, 4.5, 5),
+      ('The Last Reliable Narrator', 'Faye Morgan', 2009, 4.1, 3),
+      ('Chasing the Blue Commit', 'Leo Martins', 2016, 4.0, 2),
+      ('The Quiet Path Through Data', 'Asha Verma', 2020, 4.6, 6),
+      ('An Atlas of Small Failures', 'Rowan Blake', 2007, 3.8, 2),
+      ('The Harbor of Second Chances', 'Elise Moreau', 2012, 4.3, 4),
+      ('A Manual for Curious Minds', 'Daniel Cho', 2019, 4.5, 5),
+      ('The Distant Normal Form', 'Greta Lind', 2001, 3.9, 1),
+      ('Beyond the Final Migration', 'Caleb Morris', 2014, 4.2, 3),
+    ];
+    for (var i = books.length; i < 50; i++) {
+      final seed = bookSeeds[i % bookSeeds.length];
+      final publisher = publishers[i % publishers.length]['id'] as String;
+      final genreA = genres[i % genres.length]['id'] as String;
+      final genreB = genres[(i + 7) % genres.length]['id'] as String;
+      final author = seed.$2.contains('Vance') ? 'Dr. Marcus Vale' : seed.$2;
+      books.add(<String, dynamic>{
+        'id': seedId('60c72b2f9b1d8b0015f8e', i),
+        'title': i < bookSeeds.length ? seed.$1 : '${seed.$1} (${i - bookSeeds.length + 2})',
+        'author': author,
+        'isbn': '978-1-${(100000000 + i * 7919).toString().padLeft(9, '0')}-${i % 10}',
+        'published_year': seed.$3 <= 2020 ? seed.$3 : 2020,
+        'publisher_id': publisher,
+        'genre_ids': i.isEven ? <String>[genreA, genreB] : <String>[genreA],
+        'copies_available': seed.$5,
+        'rating': seed.$4,
+      });
+    }
+
+    const firstNames = <String>[
+      'Sam', 'Maya', 'Alex', 'Jordan', 'Taylor', 'Riley', 'Casey', 'Morgan', 'Avery', 'Quinn',
+      'Harper', 'Rowan', 'Skyler', 'Reese', 'Parker', 'Dakota', 'Emerson', 'Finley', 'Hayden', 'Jamie',
+      'Kai', 'Logan', 'Noah', 'Elliot', 'Charlie', 'Sage', 'River', 'Phoenix', 'Robin', 'Shawn',
+      'Cameron', 'Drew', 'Frankie', 'Jules', 'Kendall', 'Lee', 'Micah', 'Nico', 'Oakley', 'Peyton',
+      'Remy', 'Sawyer', 'Tatum', 'Uma', 'Val', 'Wren', 'Xen', 'Yael', 'Zane', 'Ari',
+    ];
+    const lastNames = <String>[
+      'Thorne', 'Lin', 'Kim', 'Patel', 'Garcia', 'Nguyen', 'Brown', 'Singh', 'Martinez', 'Davis',
+      'Wilson', 'Anderson', 'Clark', 'Lewis', 'Walker', 'Hall', 'Young', 'King', 'Wright', 'Lopez',
+      'Hill', 'Scott', 'Green', 'Adams', 'Baker', 'Nelson', 'Carter', 'Mitchell', 'Perez', 'Roberts',
+      'Turner', 'Phillips', 'Campbell', 'Parker', 'Evans', 'Edwards', 'Collins', 'Stewart', 'Morris', 'Rogers',
+      'Reed', 'Cook', 'Morgan', 'Bell', 'Murphy', 'Bailey', 'Rivera', 'Cooper', 'Richardson', 'Cox',
+    ];
+    const cities = <String>[
+      'Seattle, WA', 'Toronto, Canada', 'Berlin, Germany', 'Austin, TX', 'London, UK',
+      'Dublin, Ireland', 'Sydney, Australia', 'Tokyo, Japan', 'Nairobi, Kenya', 'Lima, Peru',
+    ];
+    for (var i = users.length; i < 50; i++) {
+      final first = firstNames[i % firstNames.length];
+      final last = lastNames[i % lastNames.length];
+      final handle = '${first.toLowerCase()}_${last.toLowerCase()}$i';
+      users.add(<String, dynamic>{
+        'id': seedId('60c72b2f9b1d8b0015f8f', i),
+        'username': handle,
+        'email': '$handle@example.com',
+        'profile': <String, dynamic>{
+          'display_name': '$first $last',
+          'bio': 'Sample profile bio for $first $last.',
+          'location': cities[i % cities.length],
+        },
+        'followers_count': 20 + i * 17,
+        'created_at': '2024-01-${((i % 28) + 1).toString().padLeft(2, '0')}T${(8 + (i % 12)).toString().padLeft(2, '0')}:00:00.000Z',
+      });
+    }
+
+    const postTags = <List<String>>[
+      ['sql', 'database', 'backend'],
+      ['design', 'ux', 'product'],
+      ['flutter', 'ui', 'mobile'],
+      ['testing', 'quality', 'ci'],
+      ['postgres', 'indexes', 'performance'],
+      ['mysql', 'migrations', 'ops'],
+      ['api', 'rest', 'backend'],
+      ['security', 'auth', 'backend'],
+      ['docs', 'writing', 'product'],
+      ['data', 'analytics', 'sql'],
+    ];
+    for (var i = posts.length; i < 50; i++) {
+      final author = users[i % users.length]['id'] as String;
+      posts.add(<String, dynamic>{
+        'id': seedId('60c72b2f9b1d8b0015f90', i),
+        'author_id': author,
+        'content': 'Sample post #$i about building reliable data tools.',
+        'tags': postTags[i % postTags.length],
+        'likes_count': 5 + i * 3,
+        'created_at': '2024-02-${((i % 28) + 1).toString().padLeft(2, '0')}T${(9 + (i % 10)).toString().padLeft(2, '0')}:30:00.000Z',
+      });
+    }
+
+    for (var i = comments.length; i < 50; i++) {
+      final post = posts[i % posts.length]['id'] as String;
+      final author = users[(i + 3) % users.length]['id'] as String;
+      comments.add(<String, dynamic>{
+        'id': seedId('60c72b2f9b1d8b0015f91', i),
+        'post_id': post,
+        'author_id': author,
+        'text': 'Sample comment #$i: this is helpful context.',
+        'created_at': '2024-03-${((i % 28) + 1).toString().padLeft(2, '0')}T${(10 + (i % 10)).toString().padLeft(2, '0')}:15:00.000Z',
+      });
+    }
+
     final library = SqlSchema('public');
     library.tables['books'] = _table(
       'books',
@@ -676,12 +944,17 @@ class SampleSqlEngine extends SqlEngineBase {
   ) async {
     final target = getTable(db, schema, table);
     if (target == null) throw StateError('Unknown table: $db.$schema.$table');
-    if (!target.canEdit) {
-      throw StateError('Table $table is read-only (no primary key).');
+    if (!target.canInsert) {
+      throw StateError('Table $table is a view and cannot be written to.');
     }
     final data = Map<String, dynamic>.from(values);
-    data.putIfAbsent(target.primaryKey, () => generateId());
-    final row = SqlRow(data[target.primaryKey].toString(), data);
+    if (target.hasPrimaryKey) {
+      data.putIfAbsent(target.primaryKey, () => generateId());
+    }
+    // Without a primary key there is no id to key the row on; the values
+    // themselves are the row, and it is not separately addressable.
+    final id = target.hasPrimaryKey ? data[target.primaryKey].toString() : '';
+    final row = SqlRow(id, data);
     target.rows.insert(0, row);
     target.rowCount = target.rows.length;
     _syncColumns(target);

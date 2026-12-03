@@ -118,6 +118,24 @@ when several of the same icon exist.
 - Closed modals are `SizedBox.shrink()` → their contents are not in the element tree; don't
   expect to find them. The modal **widget itself** is still mounted as a root-Stack child.
 
+### Selectable document values
+
+The tree badge/leaves, read-only JSON body and table cells are read-only `EditableText`s
+(`CompassSelectableText`), so `find.text` still matches their controller text. Scope by
+`find.byWidgetPredicate((w) => w is EditableText && w.readOnly && …)` when checking the views;
+assert `contextMenuBuilder != null` to prove copying is wired.
+
+Open the custom toolbar in tests with
+`tester.state<EditableTextState>(finder).toggleToolbar()` — long-press/right-click does not
+reliably select in widget tests and `showToolbar()` returns false without a selection. Select all
+first so **Copy** is enabled. Mock clipboard writes on `SystemChannels.platform` with method
+`Clipboard.setData` (Flutter 3.50 has no `SystemChannels.clipboard`). To test drag selection, set
+`debugDefaultTargetPlatformOverride = TargetPlatform.windows` (Android moves the caret instead)
+and drive `tester.startGesture(..., kind: PointerDeviceKind.mouse, buttons: kPrimaryButton)`.
+The menu's rect must stay `< 250 × 160` in the root overlay: it needs `IntrinsicWidth` +
+`UnconstrainedBox`, and its follower offset is relative to `contextMenuAnchors.primaryAnchor`,
+not the bottom edge of a tall field.
+
 ### Engine singleton & test isolation
 
 `databaseEngine` is a **shared mutable global across tests in the same run**:
@@ -128,7 +146,7 @@ final books = databaseEngine.getTable('library', 'public', 'books')!;
 final count = books.rows.length;             // capture BEFORE the interaction
 ```
 
-- Seed facts: `library.books` has 2 rows; `social_networks.users` has 2 rows. Primary keys
+- Seed facts: `library.books` has 50 rows; `social_networks.users` has 50 rows. Primary keys
   are textual `id` values.
 - Mutating tests should be appended at the end of the file and restore the sample engine in
   teardown.
@@ -179,7 +197,7 @@ the full `CompassApp` (which includes it via `main()`'s wrapper).
 
 - Overflow exceptions after pumps → drained by the loop (placeholder font).
 - The default boot state (fresh `CompassApp`): **the connection popup is open** over
-  `library.books` (rows section, tree view, empty query, Rain Forest Night dark theme,
+  `library.books` (rows section, table view, empty query, Rain Forest Night dark theme,
   sidebar with `library` + `social_networks` pre-expanded). Dismiss the popup before asserting
   on the shell.
 - The custom copy/paste menu is inserted into the root `Overlay`; a widget pumped in isolation

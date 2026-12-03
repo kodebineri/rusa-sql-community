@@ -89,7 +89,7 @@ overflow sheet), `_isEulaModalOpen`, `_isAboutModalOpen`, `_isPrivacyPolicyModal
 | Import/export | `_isImportExportModalOpen`, `_importExportMode`, `_exportedQueryRows?` (query-result override) |
 
 **Selection / section / view:** `_selectedDbName`, `_selectedSchemaName`, `_selectedTableName`,
-`_activeTab` (`rows|sql|structure|relations|indexes|triggers|partitions|ddl`; old saved `schema` maps to `structure`; `relations`, `triggers` and `partitions` are tables only), `_docViewMode = 'tree'` (`tree|json|table`),
+`_activeTab` (`rows|sql|structure|relations|indexes|triggers|partitions|ddl`; old saved `schema` maps to `structure`; `relations`, `triggers` and `partitions` are tables only), `_docViewMode = 'table'` (`tree|json|table`),
 `_queryOptions: SqlQueryOptions` (mutable; `where/columns/orderBy/offset=0/limit=20`).
 
 **Tabs:** `_openTabs: List<CollectionTab>` seeded with one sample table, `_activeTabIndex = 0`
@@ -189,9 +189,11 @@ structure changes, and live-service `onDataChanged`. The Structure view reads
 - Section tabs Row: `rows`/`sql`/`structure`/`indexes`/`partitions`/`ddl` →
   `setState(() => _activeTab = tabKey)`. Show DDL appears whenever a table or view is
   selected; Partitions appears only for tables.
-- Right actions gated on the rows tab: amber **Read-Only View** badge for views,
-  **Missing Primary Key** badge for tables whose `primaryKey` is empty, otherwise
-  **Insert Row**; then Import / Export.
+- Right actions gated on the rows tab: amber **Read-Only View** badge for views (no
+  insert); for ordinary tables always **Insert Row** — inserting a new row never needs
+  a row identity, so a table whose `primaryKey` is empty keeps the button and shows a
+  **Rows Not Editable** badge beside it (`SqlTable.canInsert` vs `canEdit`); then
+  Import / Export.
 - Narrow windows collapse labelled chips into `CompassIconButton`s.
 
 ### Pagination (`_buildRowsPagination`)

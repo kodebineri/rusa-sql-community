@@ -6,10 +6,10 @@ import '../theme/compass_colors.dart';
 import '../theme/compass_density.dart';
 import '../theme/compass_theme.dart';
 import '../theme/compass_typography.dart';
+import 'compass_editable_text.dart';
 import 'compass_hover.dart';
 import 'compass_icon_button.dart';
 import 'compass_spinner.dart';
-import 'compass_text_menu.dart';
 
 /// Three-level database → schema → table navigator.
 ///
@@ -79,10 +79,38 @@ class _CompassSidebarState extends State<CompassSidebar> {
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocus = FocusNode(debugLabel: 'sidebar-search');
 
+  /// User-adjusted width. Until the first drag the host's default is used.
+  double? _userWidth;
+  bool _resizing = false;
+
+  static const double _minWidth = 180.0;
+  static const double _maxWidth = 520.0;
+
   /// Anchors the hand-rolled copy/paste menu to the search field.
   final LayerLink _searchMenuAnchor = LayerLink();
 
   CompassTheme get _theme => CompassTheme.of(context);
+
+  double _defaultWidth(BuildContext context, CompassDensity density) {
+    if (!density.isTouch) return 256.0;
+    // Touch starts wide enough for the three-level tree, but never covers the
+    // whole screen before the user chooses otherwise.
+    final width = (MediaQuery.maybeOf(context)?.size.width ?? 360.0) * 0.85;
+    return width.clamp(0.0, 320.0);
+  }
+
+  double _widthFor(BuildContext context, CompassDensity density) =>
+      (_userWidth ?? _defaultWidth(context, density)).clamp(
+        _minWidth,
+        _maxWidth,
+      );
+
+  void _resizeSidebar(double delta) {
+    setState(() {
+      _userWidth = (_widthFor(context, CompassDensity.of(context)) + delta)
+          .clamp(_minWidth, _maxWidth);
+    });
+  }
 
   @override
   void dispose() {
@@ -196,184 +224,213 @@ class _CompassSidebarState extends State<CompassSidebar> {
     final filtered = _filteredTree();
     final searching = _searchQuery.trim().isNotEmpty;
 
-    // On a phone the drawer takes most of the screen: the three-level tree
-    // needs room for finger-sized action buttons.
-    final drawerWidth = density.isTouch
-        ? (MediaQuery.maybeOf(context)?.size.width ?? 360.0) * 0.85
-        : 256.0;
+    final width = _widthFor(context, density);
+    final handleWidth = density.isTouch ? density.minTapTarget : 12.0;
 
-    return Container(
-      width: drawerWidth.clamp(0.0, 320.0),
-      decoration: BoxDecoration(
-        color: _theme.bgSidebar,
-        border: Border(right: BorderSide(color: _theme.border, width: 1.0)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Header: title, actions, search input.
-          Container(
-            padding: const EdgeInsets.all(12.0),
-            decoration: BoxDecoration(
-              border:
-                  Border(bottom: BorderSide(color: _theme.border, width: 1.0)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Container(
+          width: width,
+          decoration: BoxDecoration(
+            color: _theme.bgSidebar,
+            border: Border(right: BorderSide(color: _theme.border, width: 1.0)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Header: title, actions, search input.
+              Container(
+                padding: const EdgeInsets.all(12.0),
+                decoration: BoxDecoration(
+                  border: Border(
+                      bottom: BorderSide(color: _theme.border, width: 1.0)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        CompassSvg(
-                          svgString: CompassSvgIcons.layers,
-                          size: 14.0,
-                          color: _theme.accent,
+                        Row(
+                          children: [
+                            CompassSvg(
+                              svgString: CompassSvgIcons.layers,
+                              size: 14.0,
+                              color: _theme.accent,
+                            ),
+                            const SizedBox(width: 6.0),
+                            Text(
+                              'DATABASES',
+                              style: CompassTypography.badge(
+                                  color: _theme.textSecondary),
+                            ),
+                          ],
                         ),
-                        const SizedBox(width: 6.0),
-                        Text(
-                          'DATABASES',
-                          style: CompassTypography.badge(
-                              color: _theme.textSecondary),
+                        Row(
+                          children: [
+                            CompassIconButton(
+                              svgString: CompassSvgIcons.rotateCcw,
+                              onTap: widget.onRefresh,
+                              size: 14.0,
+                              padding: 4.0,
+                              color: _theme.textMuted,
+                              semanticLabel: 'Refresh databases',
+                            ),
+                            if (widget.onCreateDatabase != null) ...[
+                              const SizedBox(width: 4.0),
+                              CompassIconButton(
+                                svgString: CompassSvgIcons.plus,
+                                onTap: () => widget.onCreateDatabase
+                                    ?.call(widget.selectedDb ?? ''),
+                                size: 16.0,
+                                padding: 4.0,
+                                color: _theme.accent,
+                                semanticLabel: 'Create database',
+                              ),
+                            ],
+                          ],
                         ),
                       ],
                     ),
-                    Row(
-                      children: [
-                        CompassIconButton(
-                          svgString: CompassSvgIcons.rotateCcw,
-                          onTap: widget.onRefresh,
-                          size: 14.0,
-                          padding: 4.0,
-                          color: _theme.textMuted,
-                          semanticLabel: 'Refresh databases',
-                        ),
-                        if (widget.onCreateDatabase != null) ...[
-                          const SizedBox(width: 4.0),
-                          CompassIconButton(
-                            svgString: CompassSvgIcons.plus,
-                            onTap: () => widget.onCreateDatabase
-                                ?.call(widget.selectedDb ?? ''),
-                            size: 16.0,
-                            padding: 4.0,
-                            color: _theme.accent,
-                            semanticLabel: 'Create database',
+                    const SizedBox(height: 8.0),
+                    Container(
+                      height: density.isTouch ? 44.0 : 32.0,
+                      padding: const EdgeInsets.symmetric(horizontal: 8.0),
+                      decoration: BoxDecoration(
+                        color: _theme.bgInput,
+                        borderRadius: BorderRadius.circular(6.0),
+                        border: Border.all(color: _theme.border, width: 1.0),
+                      ),
+                      child: Row(
+                        children: [
+                          CompassSvg(
+                            svgString: CompassSvgIcons.search,
+                            size: 13.0,
+                            color: _theme.textMuted,
+                          ),
+                          const SizedBox(width: 8.0),
+                          Expanded(
+                            child: CompositedTransformTarget(
+                              link: _searchMenuAnchor,
+                              child: CompassEditableText(
+                                controller: _searchController,
+                                focusNode: _searchFocus,
+                                anchorLink: _searchMenuAnchor,
+                                style: CompassTypography.bodyRegular(
+                                    color: _theme.textPrimary),
+                                cursorColor: _theme.accent,
+                                backgroundCursorColor: _theme.bgInput,
+                                onChanged: (value) =>
+                                    setState(() => _searchQuery = value),
+                              ),
+                            ),
                           ),
                         ],
-                      ],
+                      ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 8.0),
-                Container(
-                  height: density.isTouch ? 44.0 : 32.0,
-                  padding: const EdgeInsets.symmetric(horizontal: 8.0),
-                  decoration: BoxDecoration(
-                    color: _theme.bgInput,
-                    borderRadius: BorderRadius.circular(6.0),
-                    border: Border.all(color: _theme.border, width: 1.0),
-                  ),
-                  child: Row(
+              ),
+
+              // Scrollable database / schema / table tree.
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 6.0, vertical: 8.0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      CompassSvg(
-                        svgString: CompassSvgIcons.search,
-                        size: 13.0,
-                        color: _theme.textMuted,
-                      ),
-                      const SizedBox(width: 8.0),
-                      Expanded(
-                        child: CompositedTransformTarget(
-                          link: _searchMenuAnchor,
-                          child: EditableText(
-                            controller: _searchController,
-                            focusNode: _searchFocus,
-                            style: CompassTypography.bodyRegular(
-                                color: _theme.textPrimary),
-                            cursorColor: _theme.accent,
-                            backgroundCursorColor: _theme.bgInput,
-                            onChanged: (value) =>
-                                setState(() => _searchQuery = value),
-                            onTapOutside: (event) =>
-                                compassHandleTapOutside(event, _searchFocus),
-                            contextMenuBuilder:
-                                compassTextContextMenuBuilderFor(
-                              _searchMenuAnchor,
-                              density: density,
-                            ),
+                      for (final db in filtered)
+                        _buildDatabaseItem(db, searching),
+                      if (filtered.isEmpty && searching)
+                        Padding(
+                          padding: const EdgeInsets.all(12.0),
+                          child: Text(
+                            'No databases, schemas or tables match the search',
+                            style: CompassTypography.caption(
+                                color: _theme.textMuted),
                           ),
                         ),
-                      ),
                     ],
                   ),
                 ),
-              ],
-            ),
-          ),
+              ),
 
-          // Scrollable database / schema / table tree.
-          Expanded(
-            child: SingleChildScrollView(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 6.0, vertical: 8.0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final db in filtered) _buildDatabaseItem(db, searching),
-                  if (filtered.isEmpty && searching)
-                    Padding(
-                      padding: const EdgeInsets.all(12.0),
-                      child: Text(
-                        'No databases, schemas or tables match the search',
-                        style:
-                            CompassTypography.caption(color: _theme.textMuted),
+              // Footer: create database action.
+              if (widget.onCreateDatabase != null)
+                Container(
+                  padding: const EdgeInsets.all(12.0),
+                  decoration: BoxDecoration(
+                    color: _theme.bgPanel,
+                    border: Border(
+                        top: BorderSide(color: _theme.border, width: 1.0)),
+                  ),
+                  child: GestureDetector(
+                    onTap: () =>
+                        widget.onCreateDatabase?.call(widget.selectedDb ?? ''),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(vertical: 8.0),
+                      decoration: BoxDecoration(
+                        color: _theme.bgSubtle,
+                        borderRadius: BorderRadius.circular(6.0),
+                        border: Border.all(color: _theme.border, width: 1.0),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          CompassSvg(
+                            svgString: CompassSvgIcons.plus,
+                            size: 14.0,
+                            color: _theme.accent,
+                          ),
+                          const SizedBox(width: 6.0),
+                          Text(
+                            'Create Database',
+                            style: CompassTypography.header(
+                                color: _theme.textPrimary),
+                          ),
+                        ],
                       ),
                     ),
-                ],
-              ),
-            ),
-          ),
-
-          // Footer: create database action.
-          if (widget.onCreateDatabase != null)
-            Container(
-              padding: const EdgeInsets.all(12.0),
-              decoration: BoxDecoration(
-                color: _theme.bgPanel,
-                border:
-                    Border(top: BorderSide(color: _theme.border, width: 1.0)),
-              ),
-              child: GestureDetector(
-                onTap: () =>
-                    widget.onCreateDatabase?.call(widget.selectedDb ?? ''),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(vertical: 8.0),
-                  decoration: BoxDecoration(
-                    color: _theme.bgSubtle,
-                    borderRadius: BorderRadius.circular(6.0),
-                    border: Border.all(color: _theme.border, width: 1.0),
                   ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      CompassSvg(
-                        svgString: CompassSvgIcons.plus,
-                        size: 14.0,
-                        color: _theme.accent,
-                      ),
-                      const SizedBox(width: 6.0),
-                      Text(
-                        'Create Database',
-                        style:
-                            CompassTypography.header(color: _theme.textPrimary),
-                      ),
-                    ],
+                ),
+            ],
+          ),
+        ),
+        // The grip sits fully inside the sidebar so the main pane (a later
+        // Row child) can never paint over its hit area.
+        Positioned(
+          right: 0.0,
+          top: 0.0,
+          bottom: 0.0,
+          width: handleWidth,
+          child: Semantics(
+            label: 'Resize sidebar',
+            child: MouseRegion(
+              cursor: SystemMouseCursors.resizeColumn,
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onTap: () {},
+                onHorizontalDragStart: (_) => setState(() => _resizing = true),
+                onHorizontalDragUpdate: (details) =>
+                    _resizeSidebar(details.delta.dx),
+                onHorizontalDragEnd: (_) => setState(() => _resizing = false),
+                onHorizontalDragCancel: () => setState(() => _resizing = false),
+                child: Container(
+                  color: const Color(0x00000000),
+                  alignment: Alignment.centerRight,
+                  child: Container(
+                    width: 2.0,
+                    height: 16.0,
+                    color: _resizing ? _theme.accent : _theme.border,
                   ),
                 ),
               ),
             ),
-        ],
-      ),
+          ),
+        ),
+      ],
     );
   }
 

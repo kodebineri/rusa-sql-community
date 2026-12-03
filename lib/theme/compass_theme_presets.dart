@@ -313,7 +313,7 @@ enum CompassThemeVariant {
 
   /// Theme used on first launch.
   static const CompassThemeVariant defaultVariant =
-      CompassThemeVariant.rainForestNight;
+      CompassThemeVariant.nightOwl;
 
   /// Dark variants, in menu order.
   static List<CompassThemeVariant> get darkThemes =>

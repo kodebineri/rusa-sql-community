@@ -7,6 +7,7 @@ import '../../theme/compass_density.dart';
 import '../../theme/compass_theme.dart';
 import '../../theme/compass_typography.dart';
 import '../compass_icon_button.dart';
+import '../compass_selectable_text.dart';
 
 /// Tree rendering of table rows.
 ///
@@ -107,10 +108,8 @@ class DocumentTreeView extends StatelessWidget {
                               border: Border.all(
                                   color: theme.greenBadgeBorder, width: 1.0),
                             ),
-                            child: Text(
+                            child: CompassSelectableText(
                               '${table.primaryKey}: "${row.id}"',
-                              overflow: TextOverflow.ellipsis,
-                              maxLines: 1,
                               style: CompassTypography.monoBold(
                                   color: theme.accent, size: 11.0),
                             ),
@@ -290,10 +289,8 @@ class _TreeNodeWidgetState extends State<_TreeNodeWidget> {
                 if (!isExpandable)
                   Expanded(
                     flex: 5,
-                    child: Text(
+                    child: CompassSelectableText(
                       _displayValue(type),
-                      overflow: TextOverflow.ellipsis,
-                      maxLines: 1,
                       style: CompassTypography.monoRegular(
                         color: _getTypeColor(type, _theme),
                         size: 12.0,
@@ -328,7 +325,7 @@ class _TreeNodeWidgetState extends State<_TreeNodeWidget> {
                 const SizedBox(width: 6.0),
                 if (!isExpandable)
                   Expanded(
-                    child: Text(
+                    child: CompassSelectableText(
                       _displayValue(type),
                       style: CompassTypography.monoRegular(
                         color: _getTypeColor(type, _theme),

@@ -406,7 +406,7 @@ class _CompassAppState extends State<CompassApp> {
 
   /// rows | sql | structure | indexes | partitions | ddl
   String _activeTab = 'rows';
-  String _docViewMode = 'tree';
+  String _docViewMode = 'table';
   SqlQueryOptions _queryOptions = const SqlQueryOptions();
 
   final List<CollectionTab> _openTabs = [
@@ -587,7 +587,7 @@ class _CompassAppState extends State<CompassApp> {
       _selectedSchemaName = 'public';
       _selectedTableName = '';
       _activeTab = 'rows';
-      _docViewMode = 'tree';
+      _docViewMode = 'table';
       _queryOptions = const SqlQueryOptions();
       return;
     }
@@ -1065,7 +1065,7 @@ class _CompassAppState extends State<CompassApp> {
   // ---------------------------------------------------------------------------
 
   void _openInsertRow() {
-    if (_currentTable?.canEdit != true) return;
+    if (_currentTable?.canInsert != true) return;
     setState(() {
       _editingRow = null;
       _clonedRow = null;
@@ -1086,8 +1086,10 @@ class _CompassAppState extends State<CompassApp> {
     if (_selectedDbName.isEmpty || _selectedTableName.isEmpty) {
       return 'No table selected.';
     }
-    if (_currentTable?.canEdit != true) {
-      return 'This table is read-only (no primary key).';
+    // Inserting only needs a writable table; a primary key is what row edits
+    // and deletes need, not the write itself.
+    if (_currentTable?.canInsert != true) {
+      return 'This view is read-only.';
     }
     final db = _selectedDbName;
     final schema = _selectedSchemaName;
@@ -1732,6 +1734,8 @@ class _CompassAppState extends State<CompassApp> {
                 onInsert: _handleInsertRow,
                 initialRow: _editingRow ?? _clonedRow,
                 primaryKey: activeTable?.primaryKey ?? 'id',
+                // Drives the prefilled JSON so it lists this table's columns.
+                table: activeTable,
                 isClone: _clonedRow != null,
               ),
               ExportScopeModal(
@@ -2208,25 +2212,27 @@ class _CompassAppState extends State<CompassApp> {
   }
 
   Widget _buildRowsAction(SqlTable activeTable) {
-    if (!activeTable.canEdit) {
-      final label =
-          activeTable.isView ? 'Read-Only View' : 'Missing Primary Key';
-      final badge = Row(
-        children: [
-          const CompassSvg(
-            svgString: CompassSvgIcons.eye,
-            size: 13.0,
-            color: CompassColors.warningAmber,
-          ),
-          const SizedBox(width: 6.0),
-          Text(
-            label,
-            style: CompassTypography.bodyMedium(
-              color: CompassColors.warningAmber,
-            ),
-          ),
-        ],
-      );
+    final action = _buildInsertAction(activeTable);
+    if (activeTable.isView) {
+      return _readOnlyBadge('Read-Only View');
+    }
+    if (activeTable.hasPrimaryKey) return action;
+    // A table with no primary key can still take INSERTs; only row edit/delete
+    // need a row identity. Offer the button and label the limitation.
+    if (_isTouchLayout) return action;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        action,
+        const SizedBox(width: 8.0),
+        _readOnlyBadge('Rows Not Editable'),
+      ],
+    );
+  }
+
+  Widget _buildInsertAction(SqlTable activeTable) {
+    if (activeTable.isView) {
+      const label = 'Read-Only View';
       if (_isTouchLayout) {
         return CompassIconButton(
           svgString: CompassSvgIcons.eye,
@@ -2237,18 +2243,7 @@ class _CompassAppState extends State<CompassApp> {
           semanticLabel: label,
         );
       }
-      return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 5.0),
-        decoration: BoxDecoration(
-          color: CompassColors.warningAmberBg,
-          borderRadius: BorderRadius.circular(6.0),
-          border: Border.all(
-            color: CompassColors.warningAmberBorder,
-            width: 1.0,
-          ),
-        ),
-        child: badge,
-      );
+      return _readOnlyBadge(label);
     }
     if (_isTouchLayout) {
       return CompassIconButton(
@@ -2264,6 +2259,39 @@ class _CompassAppState extends State<CompassApp> {
       label: 'Insert Row',
       iconSvg: CompassSvgIcons.plus,
       onTap: _openInsertRow,
+    );
+  }
+
+  /// Quiet amber chip stating why row edit/delete is unavailable.
+  Widget _readOnlyBadge(String label) {
+    final badge = Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        const CompassSvg(
+          svgString: CompassSvgIcons.eye,
+          size: 13.0,
+          color: CompassColors.warningAmber,
+        ),
+        const SizedBox(width: 6.0),
+        Text(
+          label,
+          style: CompassTypography.bodyMedium(
+            color: CompassColors.warningAmber,
+          ),
+        ),
+      ],
+    );
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 5.0),
+      decoration: BoxDecoration(
+        color: CompassColors.warningAmberBg,
+        borderRadius: BorderRadius.circular(6.0),
+        border: Border.all(
+          color: CompassColors.warningAmberBorder,
+          width: 1.0,
+        ),
+      ),
+      child: badge,
     );
   }
 
@@ -2782,6 +2810,9 @@ class _CompassAppState extends State<CompassApp> {
           );
         }
         return DocumentTableView(
+          key: ValueKey(
+            'table-view-$_selectedDbName-$_selectedSchemaName-$_selectedTableName',
+          ),
           table: activeTable,
           rows: pageRows,
           onEditRow: _openEditRow,

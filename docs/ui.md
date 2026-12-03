@@ -25,7 +25,7 @@ Target callback shapes for the rewrite are in `docs/sql-api-contract.md`.
 | `CompassModalShell` | `isOpen`, `maxWidth = 448`, `children`, `onBackdropTap?` → `SizedBox.shrink()` when closed, else `Positioned.fill` → `CompassColors.modalOverlay` → centered card (`bgPanel`, radius 12, shadow, padding 20, `maxHeight = viewport - 64`) with a `SingleChildScrollView > Column`. Outer backdrop `GestureDetector` + inner tap absorber so only backdrop clicks close. Must be a direct child of the root `Stack`. |
 | `CompassModalHeader` | icon chip + title/subtitle + close button; `showClose: false` for gated flows |
 | `CompassFieldLabel` | label + optional trailing hint |
-| `CompassInput` | `controller`, `placeholder`, `autofocus`, `maxLines`, `minLines`, `mono`, `obscureText`, `suffix`, `onChanged`, `onSubmitted`. Built directly on `EditableText`, owns a `FocusNode`, wraps itself in a `CompositedTransformTarget` and wires the custom copy/paste menu. |
+| `CompassInput` | `controller`, `placeholder`, `autofocus`, `maxLines`, `minLines`, `mono`, `obscureText`, `suffix`, `onChanged`, `onSubmitted`. Built on `CompassEditableText`, owns a `FocusNode`, wraps itself in a `CompositedTransformTarget` and wires the custom copy/paste menu through that widget. |
 | `CompassPrimaryButton` / `CompassSecondaryButton` / `CompassDangerButton` | `label`, `iconSvg?`, `onTap?`; use density-aware minimum tap targets; disabled state mutes the fill |
 | `CompassErrorBanner` | rose banner for validation/connection errors |
 | `CompassModalFooter` | right-aligned actions; wraps on touch |
@@ -58,9 +58,9 @@ Most class names stay stable across the SQL rewrite (the former `SchemaView` is 
 
 | Widget | Target props / behavior |
 |---|---|
-| `DocumentTreeView` | `table: SqlTable`, `rows: List<SqlRow>`, `onEditRow`, `onCloneRow`, `onDeleteRow`. One card per row with a primary-key badge and copy/pencil/trash actions; recursive value tree, collapsed by default, SQL-type-coloured labels (reusing the `theme.bson*` tokens). |
-| `DocumentJsonView` | `table`, `rows`, `onUpdateRow`. Pretty JSON per row; inline editing swaps the body for a multi-line `CompassInput` with Save/Cancel. Invalid JSON keeps the editor open with a `CompassErrorBanner`. |
-| `DocumentTableView` | `table`, `rows`, `onEditRow`, `onDeleteRow`. Grid with columns from `SqlColumn`, primary-key column first; no clone action in table mode. The header stays pinned and the body scrolls vertically, while the whole grid scrolls horizontally together, so a page taller than the viewport scrolls instead of overflowing. |
+| `DocumentTreeView` | `table: SqlTable`, `rows: List<SqlRow>`, `onEditRow`, `onCloneRow`, `onDeleteRow`. One card per row with a primary-key badge and copy/pencil/trash actions; recursive value tree, collapsed by default, SQL-type-coloured labels (reusing the `theme.bson*` tokens). The badge and leaf values are `CompassSelectableText` (highlight/copy via the custom menu); keys, type labels and collapsed summaries stay plain `Text`. |
+| `DocumentJsonView` | `table`, `rows`, `onUpdateRow`. Pretty JSON per row; the read-only body is `CompassSelectableText` so it can be highlighted and copied. Inline editing swaps the body for a multi-line `CompassInput` with Save/Cancel; invalid JSON keeps the editor open with a `CompassErrorBanner`. |
+| `DocumentTableView` | `table`, `rows`, `onEditRow`, `onDeleteRow`. Grid with columns from `SqlColumn`, primary-key column first; no clone action in table mode. Every cell value is `CompassSelectableText` (highlight/copy), while sortable header keys and row numbers stay plain `Text`. Column dividers are draggable: widths are remembered per table, clamped to 72–600 px, and the touch profile gives the handle the full finger-sized target. The header stays pinned and the body scrolls vertically, while the whole grid scrolls horizontally together, so a page taller than the viewport scrolls instead of overflowing. |
 | No-primary-key rows | When `SqlTable.hasPrimaryKey` is false, the table view does not add a synthetic empty key column (and its `NULL` cells), and tree/JSON views omit the `key: ""` badge. JSON saves never write an empty key. |
 | `StructureView` | `table`, `onAddColumn`, `onEditColumn`, `onDeleteColumn`; the renamed **Structure** tab. Table grid mirroring `IndexesView` with column name, type, nullable, default, comment, primary-key flag and row actions; narrow widths scroll horizontally. Views are read-only. |
 | `RelationsView` | `table`; the **Relations** tab (tables only). Read-only horizontal-scroll grid of foreign keys: constraint name, local column, FK schema, FK table, FK column, ON UPDATE, ON DELETE. |
@@ -75,7 +75,7 @@ Most class names stay stable across the SQL rewrite (the former `SchemaView` is 
 | Widget | Notes |
 |---|---|
 | `CompassHeader` | 56 px bar: Rusa mark + wordmark → connect modal, connection pill, Reset Samples (local engine only), **SQL** (opens a new SQL tab via `onOpenSqlTab`; works without a table, defaulting to the selected — else first — database), Disconnect/Connect. Below 1100 px the labelled actions move into a `CompassActionSheet` and a `⋮` button opens the theme picker / Report Bug / EULA / Privacy / Welcome / About menu. The selected `CompassThemeVariant` is passed in explicitly. |
-| `CompassSidebar` | 256 px docked tree (overlay drawer ≤ 320 px on touch): the search box filters the tree rather than just selecting containers — a table/function is shown only when its own name matches, and databases/schemas survive only as ancestors of a match (or when they match themselves, which keeps their whole subtree browsable). Non-matching siblings are hidden and every match is auto-expanded. expandable databases, trailing create/rename/drop controls, refresh + Create Database footer. The selected database/schema opens automatically on connect; expanding any other database calls `onExpandDatabase(db)` so the host can load its catalogue on all three live services (a `Loading schemas…` / `Loading tables…` placeholder shows until it arrives). Tables and views list first, then a `FUNCTIONS` group per schema (`signature` + return type) that calls `onOpenFunction(db, schema, name)`; table selection uses `onOpenTable(db, schema, table)`. |
+| `CompassSidebar` | 256 px docked tree (touch starts at 85% of the viewport, capped at 320 px); the right edge is draggable to resize it, clamped to 180–520 px. The search box filters the tree rather than just selecting containers — a table/function is shown only when its own name matches, and databases/schemas survive only as ancestors of a match (or when they match themselves, which keeps their whole subtree browsable). Non-matching siblings are hidden and every match is auto-expanded. expandable databases, trailing create/rename/drop controls, refresh + Create Database footer. The selected database/schema opens automatically on connect; expanding any other database calls `onExpandDatabase(db)` so the host can load its catalogue on all three live services (a `Loading schemas…` / `Loading tables…` placeholder shows until it arrives). Tables and views list first, then a `FUNCTIONS` group per schema (`signature` + return type) that calls `onOpenFunction(db, schema, name)`; table selection uses `onOpenTable(db, schema, table)`. |
 | `CompassQueryBar` | SQL-coloured WHERE field plus ORDER BY / OFFSET / LIMIT options; the old COLUMNS projection input is gone and the engine always selects `*`. **Nothing executes on type**: options commit only on **Find** (`onExecute`). Options toggle is owned by `main.dart` so the touch overflow sheet can drive it. On narrow windows the WHERE field takes full width and the buttons wrap. Its `Time:` readout uses `formatExecutionTime` (`utils/sql_duration.dart`), so sub-millisecond work reads in µs instead of `0.0ms`. |
 | `CollectionTabBar` | Browser-like tabs; each `CollectionTab` stores its own database/schema/table, section, view mode and query options. A SQL tab (`isSqlTab`) gets a `code` icon and the title **SQL** with its `db.schema` subtitle, so it is distinguishable from the table tab it mirrors. |
 There is no document-shell command interpreter any more; completion suggests SQL keywords,
@@ -97,10 +97,36 @@ Material's `AdaptiveTextSelectionToolbar` needs `MaterialLocalizations`, so bare
 `EditableText`s get `contextMenuBuilder: compassTextContextMenuBuilderFor(link, density: …)`
 and `onTapOutside: compassHandleTapOutside`, and must be wrapped in a
 `CompositedTransformTarget(link: …)` with a matching `LayerLink` (otherwise the menu opens in
-the window corner). The menu itself is a `CompositedTransformFollower` placed below the field,
-or above it for fields near the bottom edge. Copy/paste do nothing without this wiring.
-`CompassInput` and the query bar fields use it; the sidebar search field is a plain
-`EditableText` and does not.
+the window corner). Copy/paste do nothing without this wiring. The menu is a
+`CompositedTransformFollower` whose offset comes from `EditableTextState.contextMenuAnchors` —
+beside the selected text, below when it fits and above the secondary anchor otherwise, clamped
+to the viewport. That matters for the tall multi-line JSON body, whose bottom-left can be
+off-screen. It is content-sized (`IntrinsicWidth` inside `minWidth 168 / maxWidth 208`, plus
+`UnconstrainedBox`) because the root overlay hands entries viewport-sized constraints.
+
+`CompassEditableText` (`lib/widgets/compass_editable_text.dart`) is the wrapper every **editable**
+field uses. Flutter 3.50 does not put tap/drag/long-press/right-click handlers on a bare
+`EditableText`; they come from `TextSelectionGestureDetectorBuilder`. Without it the field shows
+an I-beam cursor but right-clicking or long-pressing does nothing, even though
+`contextMenuBuilder` is set. The wrapper implements `TextSelectionGestureDetectorBuilderDelegate`,
+owns a `GlobalKey<EditableTextState>`, tracks `showSelectionHandles`, sets
+`rendererIgnoresPointer: true`, and wires the menu builder and tap-outside handler. It also
+defaults `selectionColor` to `theme.accent.withValues(alpha: 0.35)` so inputs visibly highlight
+selected text. `CompassInput`, the query bar fields, the sidebar search field and every other
+editable field use it; `CompassSelectableText` uses the same gesture builder for read-only values.
+
+### Read-only copyable values — `lib/widgets/compass_selectable_text.dart`
+
+`CompassSelectableText` (and `.rich`) makes document values highlightable/copyable without
+Material's `SelectableText`. It is a read-only `EditableText` with the custom menu and tap-outside
+handler above, wrapped in `TextSelectionGestureDetectorBuilder` — a bare `EditableText` only
+paints the I-beam cursor; the builder is what turns tap/drag/long-press into a selection.
+`rendererIgnoresPointer: true` stops the editable's own recognizers competing for the pointer.
+Single-line values use `maxLines: 1`; the JSON body passes `maxLines: null`. `.rich` keeps a
+prebuilt `TextSpan` via `_SpanTextController`, so syntax colours survive while the controller's
+plain value stays in sync for selection and copying. The tree's primary-key badge and leaf
+values, the read-only JSON body and all table cell values use it; property keys, type labels,
+collapsed summaries, column headers and row numbers stay plain `Text`.
 
 ## Icons — `lib/icons/compass_svg_icons.dart`
 
