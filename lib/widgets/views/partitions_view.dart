@@ -6,6 +6,7 @@ import '../../theme/compass_colors.dart';
 import '../../theme/compass_theme.dart';
 import '../../theme/compass_typography.dart';
 import '../compass_icon_button.dart';
+import 'tab_status_views.dart';
 
 /// Partition manager for a SQL table.
 ///
@@ -158,14 +159,17 @@ class PartitionsView extends StatelessWidget {
                       ],
                     ),
                   ),
-                  if (table.partitions.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.all(16.0),
-                      child: Text(
-                        'No partitions on this table',
-                        style:
-                            CompassTypography.caption(color: theme.textMuted),
-                      ),
+                  if (!table.metadataLoaded || table.isLoading)
+                    TabLoadingState(
+                      what: 'partitions',
+                      objectName: table.qualifiedName,
+                      compact: true,
+                    )
+                  else if (table.partitions.isEmpty)
+                    const TabEmptyState(
+                      message: 'No partitions on this table',
+                      hint: 'This table is not partitioned.',
+                      compact: true,
                     ),
                   for (final partition in table.partitions)
                     Container(

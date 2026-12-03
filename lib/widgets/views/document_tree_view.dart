@@ -8,6 +8,7 @@ import '../../theme/compass_theme.dart';
 import '../../theme/compass_typography.dart';
 import '../compass_icon_button.dart';
 import '../compass_selectable_text.dart';
+import 'tab_status_views.dart';
 
 /// Tree rendering of table rows.
 ///
@@ -39,13 +40,11 @@ class DocumentTreeView extends StatelessWidget {
     final theme = CompassTheme.of(context);
     final density = CompassDensity.of(context);
     if (rows.isEmpty) {
-      return Container(
-        alignment: Alignment.center,
-        padding: const EdgeInsets.symmetric(vertical: 48.0),
-        child: Text(
-          'No rows match the current query',
-          style: CompassTypography.caption(color: theme.textMuted),
-        ),
+      // The shell renders the loading state before this view is built, so an
+      // empty list here means the query really returned nothing.
+      return const TabEmptyState(
+        message: 'No rows match the current query',
+        hint: 'The table is empty, or the WHERE clause filtered everything out.',
       );
     }
 

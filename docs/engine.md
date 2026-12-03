@@ -220,7 +220,7 @@ after the statements succeed. Primary-key columns cannot be deleted, and the for
 | `SqlRelation` | `name` (constraint), `column`, `foreignSchema`, `foreignTable`, `foreignColumn`, `onUpdate`, `onDelete` |
 | `SqlTrigger` | `name`, `timing` (BEFORE/AFTER/INSTEAD OF), `events`, `statement`; `eventLabel` |
 | `SqlFunction` | `name`, `schemaName`, `arguments`, `returnType`, `language`, `definition`; `qualifiedName`, `signature` |
-| `SqlTable` | `name, schemaName, rows, columns, indexes, partitions, relations, triggers, isView, viewDefinition, viewDefinitionError, primaryKey, rowCount, isLoading, loadError, lastQueryMs` |
+| `SqlTable` | `name, schemaName, rows, columns, indexes, partitions, relations, triggers, isView, viewDefinition, viewDefinitionError, primaryKey, rowCount, isLoading, loadError, metadataLoaded, lastQueryMs` |
 | `SqlSchema` | `name`, `tables` map, `functions` map, `tableList`, `functionList` |
 | `SqlDatabase` | `name`, `schemas` map, `schemaList`, `allTables`, `allFunctions`, `schema()`, `table()`, `function()` |
 | `SqlQueryOptions` / `SqlQueryResult` | see query semantics above |
@@ -257,6 +257,10 @@ active section, view mode, query options).
   server. The shell then calls `reload()` in the background to add columns, primary keys,
   indexes, view definitions and (for tables) partition metadata; tables show a spinner
   (`SqlTable.isLoading`) until done.
+- A table created by the name-only pass has `metadataLoaded = false` and empty
+  columns/indexes/relations/triggers/partitions. Each live service sets `metadataLoaded = true`
+  once its per-table metadata pass finishes, so the tabs can tell "not fetched yet" from
+  "genuinely none" (`loadError` is still reported separately).
 - **SSH tunnels** (`lib/services/ssh_tunnel.dart`): when `profile.ssh` is set, `connect()` and
   `test()` open an `SshTunnel` first (dartssh2, password or PEM key) and point the driver at
   `tunnel.localHost:tunnel.localPort`; every database is reached through that one session. The

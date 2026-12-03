@@ -4,6 +4,7 @@ import '../../icons/compass_svg_icons.dart';
 import '../../models/sql_models.dart';
 import '../../theme/compass_theme.dart';
 import '../../theme/compass_typography.dart';
+import 'tab_status_views.dart';
 
 /// Foreign-key relations of a SQL table.
 ///
@@ -71,25 +72,30 @@ class RelationsView extends StatelessWidget {
             borderRadius: BorderRadius.circular(8.0),
             border: Border.all(color: theme.border, width: 1.0),
           ),
-          child: table.relations.isEmpty
-              ? Padding(
-                  padding: const EdgeInsets.all(16.0),
-                  child: Text(
-                    'No relations on this ${table.isView ? 'view' : 'table'}',
-                    style: CompassTypography.caption(color: theme.textMuted),
-                  ),
+          child: !table.metadataLoaded || table.isLoading
+              ? TabLoadingState(
+                  what: 'foreign keys',
+                  objectName: table.qualifiedName,
+                  compact: true,
                 )
-              : SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _buildHeader(theme),
-                      for (final relation in table.relations)
-                        _buildRow(relation, theme),
-                    ],
-                  ),
-                ),
+              : table.relations.isEmpty
+                  ? TabEmptyState(
+                      message:
+                          'No relations on this ${table.isView ? 'view' : 'table'}',
+                      hint: 'Nothing references another table from here.',
+                      compact: true,
+                    )
+                  : SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _buildHeader(theme),
+                          for (final relation in table.relations)
+                            _buildRow(relation, theme),
+                        ],
+                      ),
+                    ),
         ),
       ],
     );

@@ -59,6 +59,7 @@ import 'widgets/views/document_tree_view.dart';
 import 'widgets/views/indexes_view.dart';
 import 'widgets/views/partitions_view.dart';
 import 'widgets/views/relations_view.dart';
+import 'widgets/views/tab_status_views.dart';
 import 'widgets/views/triggers_view.dart';
 import 'widgets/views/show_ddl_view.dart';
 import 'widgets/views/structure_view.dart';
@@ -1734,7 +1735,7 @@ class _CompassAppState extends State<CompassApp> {
                 onInsert: _handleInsertRow,
                 initialRow: _editingRow ?? _clonedRow,
                 primaryKey: activeTable?.primaryKey ?? 'id',
-                // Drives the prefilled JSON so it lists this table's columns.
+                // Drives the form fields, so they mirror this table's columns.
                 table: activeTable,
                 isClone: _clonedRow != null,
               ),
@@ -2601,14 +2602,15 @@ class _CompassAppState extends State<CompassApp> {
           CompassSpinner(size: 28.0, color: _theme.accent, strokeWidth: 2.4),
           const SizedBox(height: 16.0),
           Text(
-            'Loading rows…',
+            _rowsLoadLabel(),
             style: CompassTypography.header(color: _theme.textPrimary),
           ),
           const SizedBox(height: 6.0),
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 420.0),
             child: Text(
-              'Fetching "${activeTable.qualifiedName}" from the server. Large tables can take a moment.',
+              'Fetching "${activeTable.qualifiedName}" from the server. '
+              'Large tables can take a moment.',
               textAlign: TextAlign.center,
               style: CompassTypography.bodyMedium(color: _theme.textMuted),
             ),
@@ -2616,6 +2618,15 @@ class _CompassAppState extends State<CompassApp> {
         ],
       ),
     );
+  }
+
+  /// The loading caption matches what is actually happening: a page change
+  /// refetches rows, while opening the tab loads the first page.
+  String _rowsLoadLabel() {
+    final firstPage = _queryOptions.offset == 0;
+    final filtered = _queryOptions.where.trim().isNotEmpty;
+    if (!firstPage) return 'Loading rows…';
+    return filtered ? 'Loading matching rows…' : 'Loading rows…';
   }
 
   Widget _buildTableErrorState(SqlTable activeTable) {
@@ -2764,6 +2775,23 @@ class _CompassAppState extends State<CompassApp> {
     );
   }
 
+  /// True while the rows for [table] are being fetched.
+  ///
+  /// `SqlTable.isLoading` is the authority; `_rowsLoading` covers the gap
+  /// between opening a tab and the service starting its request, so a page
+  /// change never briefly renders "No Rows Found".
+  bool _isRowsPending(SqlTable table) =>
+      (table.isLoading || _rowsLoading) && table.rows.isEmpty;
+
+  /// True while a live table's catalogue (columns, keys, indexes, relations,
+  /// triggers, partitions) has not arrived yet.
+  bool _isMetadataPending(SqlTable table) =>
+      !table.metadataLoaded || table.isLoading;
+
+  /// Shared loading placeholder for the metadata tabs.
+  Widget _metadataLoading(SqlTable table, String what) =>
+      TabLoadingState(what: what, objectName: table.qualifiedName);
+
   Widget _buildActiveTabView(SqlTable? activeTable, List<SqlRow> pageRows) {
     // Function and SQL tabs are scoped to a database/function rather than a
     // table, so they render even when no table is open in the sidebar.
@@ -2782,7 +2810,10 @@ class _CompassAppState extends State<CompassApp> {
     if (activeTable.loadError != null && activeTable.rows.isEmpty) {
       return _buildTableErrorState(activeTable);
     }
-    if (activeTable.isLoading && activeTable.rows.isEmpty) {
+    // Rows are in flight: `loadRows` sets isLoading for the duration of the
+    // request. `_rowsLoading` covers the window before the service flips it,
+    // so paging and refresh never look like an empty table either.
+    if (_isRowsPending(activeTable)) {
       return _buildTableLoadingState(activeTable);
     }
 
@@ -2820,10 +2851,19 @@ class _CompassAppState extends State<CompassApp> {
           readOnly: readOnly,
         );
       case 'relations':
+        if (_isMetadataPending(activeTable)) {
+          return _metadataLoading(activeTable, 'foreign keys');
+        }
         return RelationsView(table: activeTable);
       case 'triggers':
+        if (_isMetadataPending(activeTable)) {
+          return _metadataLoading(activeTable, 'triggers');
+        }
         return TriggersView(table: activeTable);
       case 'structure':
+        if (_isMetadataPending(activeTable)) {
+          return _metadataLoading(activeTable, 'columns');
+        }
         final manageable = !activeTable.isView;
         return StructureView(
           table: activeTable,
@@ -2834,6 +2874,9 @@ class _CompassAppState extends State<CompassApp> {
               : null,
         );
       case 'indexes':
+        if (_isMetadataPending(activeTable)) {
+          return _metadataLoading(activeTable, 'indexes');
+        }
         return IndexesView(
           table: activeTable,
           onCreateIndex: () => setState(() => _isCreateIndexModalOpen = true),
@@ -2844,6 +2887,9 @@ class _CompassAppState extends State<CompassApp> {
         );
       case 'partitions':
         if (activeTable.isView) return const SizedBox.shrink();
+        if (_isMetadataPending(activeTable)) {
+          return _metadataLoading(activeTable, 'partitions');
+        }
         return PartitionsView(
           table: activeTable,
           onCreatePartition: _openCreatePartition,
@@ -2854,6 +2900,16 @@ class _CompassAppState extends State<CompassApp> {
           }),
         );
       case 'ddl':
+        // A live table's DDL is assembled from its columns and keys, so it is
+        // incomplete until the catalogue lands. A view needs its definition.
+        final ddlPending = _isMetadataPending(activeTable) ||
+            (activeTable.isView && _loadingViewDefinition);
+        if (ddlPending) {
+          return _metadataLoading(
+            activeTable,
+            activeTable.isView ? 'definition' : 'DDL',
+          );
+        }
         return ShowDdlView(
           dbName: _selectedDbName,
           schemaName: _selectedSchemaName,

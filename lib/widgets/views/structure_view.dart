@@ -6,6 +6,7 @@ import '../../theme/compass_colors.dart';
 import '../../theme/compass_theme.dart';
 import '../../theme/compass_typography.dart';
 import '../compass_icon_button.dart';
+import 'tab_status_views.dart';
 
 /// Column catalogue for a table, styled like [IndexesView].
 ///
@@ -180,15 +181,17 @@ class StructureView extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _buildHeader(theme),
-                  if (table.columns.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.all(16.0),
-                      child: Text(
-                        'No columns reported for this table',
-                        style: CompassTypography.caption(
-                          color: theme.textMuted,
-                        ),
-                      ),
+                  if (!table.metadataLoaded || table.isLoading)
+                    TabLoadingState(
+                      what: 'columns',
+                      objectName: table.qualifiedName,
+                      compact: true,
+                    )
+                  else if (table.columns.isEmpty)
+                    const TabEmptyState(
+                      message: 'No columns reported for this table',
+                      hint: 'The server returned no column metadata.',
+                      compact: true,
                     ),
                   for (final column in table.columns) _buildRow(column, theme),
                 ],

@@ -149,8 +149,26 @@ structure changes, and live-service `onDataChanged`. The Structure view reads
 
 ### `_buildActiveTabView`
 
+**Loading vs empty.** Every tab distinguishes "the server has not answered yet" from
+"there is genuinely nothing", because a live table enters the mirror as soon as its *name*
+is known with `metadataLoaded: false` and empty lists. Two predicates gate the tabs:
+
+- `_isRowsPending(table)` — `(table.isLoading || _rowsLoading) && table.rows.isEmpty`;
+  `_rowsLoading` covers the window before the service flips `isLoading`, so paging and
+  refresh never flash "No Rows Found".
+- `_isMetadataPending(table)` — `!table.metadataLoaded || table.isLoading`; gates Structure,
+  Indexes, Relations, Triggers, Partitions and Show DDL.
+
+Both render `TabLoadingState` (`lib/widgets/views/tab_status_views.dart`), which names what
+is being fetched (`Loading columns…`, `Loading foreign keys…`, `Loading indexes…`,
+`Loading triggers…`, `Loading partitions…`, `Loading definition…`, `Loading DDL…`). The
+enclosing views render `TabEmptyState` only once the load has finished. `metadataLoaded` is
+set by all three live services after their per-table metadata pass; it is always true for
+the sample engine and for locally created tables.
+
 - No table selected → centered "Select a table to view data".
-- `rows`: empty → empty state (Insert First Row button, hidden for views); else `_docViewMode`
+- `rows`: pending → `_buildTableLoadingState`; empty → empty state (Insert First Row button,
+  hidden for views); else `_docViewMode`
   picks `DocumentTreeView` / `DocumentJsonView` / `DocumentTableView`, now fed `SqlTable` +
   `List<SqlRow>` with `onEditRow` / `onDeleteRow` / `onCloneRow` / `onUpdateRow` callbacks.
 - `sql` → `SqlQueryView(db, schema, table, initialSql, onResult, onExportResult)` — a
@@ -161,7 +179,8 @@ structure changes, and live-service `onDataChanged`. The Structure view reads
   inexact (`totalIsExact == false`) — some drivers return exactly the cap instead of the
   look-ahead row, and a full inexact page is then treated as "probe the next page". An empty
   probe keeps the pager visible (Previous still works) and disables Next. Export Result opens
-  `ImportExportModal` with the current page's rows.
+  `ImportExportModal` with the current page's rows. While a statement runs the results area
+  shows `TabLoadingState('results')`; `No rows returned.` appears only after a real answer.
 - `relations` → `RelationsView(table: …)` — read-only grid of foreign keys (name, local column,
   FK schema/table/column, ON UPDATE, ON DELETE). Tables only.
 - `triggers` → `TriggersView(table: …)` — read-only grid of triggers (name, timing, events,
@@ -240,7 +259,7 @@ the same name is unaffected.
 |---|---|
 | `_openInsertRow()` | clears `_editingRow` **and** `_clonedRow`, opens modal |
 | `_openEditRow(row)` | clears `_clonedRow`, sets `_editingRow`, opens modal |
-| `_handleInsertRow(values) → String?` | insert/update rule: update iff editing an existing non-clone row; clone always inserts with a fresh primary key. `catch (err) → return '$err'`; success returns `null` without closing the modal |
+| `_handleInsertRow(values) → String?` | receives the form's typed values (not JSON text): update iff editing an existing non-clone row; clone always inserts with a fresh primary key. Insert only needs `canInsert` (views are rejected) while update needs `canEdit`. `catch (err) → return '$err'`; success returns `null` without closing the modal |
 | `_handleCloneRow(row)` | `_editingRow = null`; `_clonedRow` holds a copy with a fresh `id`; opens modal |
 | `_requestDeleteRow(id, row)` | resolves row if null, opens delete modal |
 | `_confirmDeleteRow()` | `await databaseEngine.deleteRow(...)`, clears payload, `setState` |

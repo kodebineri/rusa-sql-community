@@ -8,6 +8,7 @@ import '../../theme/compass_theme.dart';
 import '../../theme/compass_typography.dart';
 import '../compass_icon_button.dart';
 import '../compass_selectable_text.dart';
+import 'tab_status_views.dart';
 
 /// Tabular rendering of table rows.
 ///
@@ -72,13 +73,11 @@ class _DocumentTableViewState extends State<DocumentTableView> {
   @override
   Widget build(BuildContext context) {
     if (widget.rows.isEmpty) {
-      return Container(
-        alignment: Alignment.center,
-        padding: const EdgeInsets.symmetric(vertical: 48.0),
-        child: Text(
-          'No rows match the current query',
-          style: CompassTypography.caption(color: _theme.textMuted),
-        ),
+      // Reached only once the load has finished (the shell shows a loading
+      // state first), so this really is an empty result.
+      return const TabEmptyState(
+        message: 'No rows match the current query',
+        hint: 'The table is empty, or the WHERE clause filtered everything out.',
       );
     }
 

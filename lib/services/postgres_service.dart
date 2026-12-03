@@ -312,6 +312,8 @@ class PostgresService extends SqlEngineBase {
           isView: isView,
           primaryKey: '',
           isLoading: true,
+          // The name is known but the catalogue details are not yet.
+          metadataLoaded: false,
         ),
       );
       if (!details) continue;
@@ -327,6 +329,7 @@ class PostgresService extends SqlEngineBase {
           await _loadRelations(database, schemaName, name);
           await _loadTriggers(database, schemaName, name);
         }
+        table.metadataLoaded = true;
       } catch (error) {
         table.loadError = error.toString();
       }

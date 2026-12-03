@@ -63,6 +63,13 @@ class SqlColumn {
   final String? defaultValue;
   final String? comment;
 
+  /// True when the catalogue reports a `DEFAULT` (or sequence/identity) for
+  /// this column, so an INSERT can leave it to the server.
+  bool get hasDefault {
+    final value = defaultValue?.trim();
+    return value != null && value.isNotEmpty;
+  }
+
   SqlColumn copyWith({
     String? name,
     String? type,
@@ -382,6 +389,7 @@ class SqlTable {
     this.rowCount,
     this.isLoading = false,
     this.loadError,
+    this.metadataLoaded = true,
   })   // Copy every list so callers can pass `const` literals and the engine
   // can still append (e.g. `_syncColumns` after an insert/import).
   : rows = List<SqlRow>.of(rows ?? const <SqlRow>[]),
@@ -407,6 +415,17 @@ class SqlTable {
   int? rowCount;
   bool isLoading;
   String? loadError;
+
+  /// True once the server catalogue has reported this table's columns, keys,
+  /// indexes and other metadata.
+  ///
+  /// A live table exists in the mirror as soon as its *name* is known, with
+  /// `isLoading: true` and empty lists. Without this flag the Structure,
+  /// Indexes, Relations, Triggers, Partitions and DDL tabs cannot tell "the
+  /// server has not answered yet" from "this table genuinely has none", and
+  /// would flash a misleading empty state. Always true for the sample engine
+  /// and for tables created locally.
+  bool metadataLoaded;
 
   /// How long the last row load took, in milliseconds.
   ///

@@ -556,7 +556,12 @@ void main() {
     // The insert actually works on a keyless table.
     await tester.tap(find.text('Insert Row').first);
     await pumpFrame(tester);
-    await tester.tap(find.text('Insert').first);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(InsertDocumentModal),
+        matching: find.byType(CompassPrimaryButton),
+      ),
+    );
     await tester.pump();
     await tester.pump();
     expect(table.hasPrimaryKey, isFalse);
@@ -571,7 +576,41 @@ void main() {
     expect(find.text('Rows Not Editable'), findsNothing);
   });
 
-  testWidgets('Insert Row prefills the selected table columns', (tester) async {
+  testWidgets('row form fits a 320 px phone and stays scrollable', (
+    tester,
+  ) async {
+    const size = Size(320.0, 800.0);
+    phoneSurface(tester, size);
+    final table = databaseEngine.getTable('library', 'public', 'books')!;
+    await tester.pumpWidget(
+      isolatedFrame(
+        InsertDocumentModal(
+          isOpen: true,
+          onClose: () {},
+          onInsert: (_) => null,
+          primaryKey: 'id',
+          table: table,
+        ),
+        size: size,
+        scrollable: false,
+        positioned: true,
+      ),
+    );
+    await pumpFrame(tester);
+
+    expect(tester.takeException(), isNull);
+    expect(find.byType(InsertDocumentModal), findsOneWidget);
+    // One field per books column, all inside the modal's scroll view.
+    final fields = tester.widgetList<EditableText>(
+      find.descendant(
+        of: find.byType(InsertDocumentModal),
+        matching: find.byType(EditableText),
+      ),
+    );
+    expect(fields.length, table.columns.length);
+  });
+
+  testWidgets('Insert Row renders a form field per table column', (tester) async {
     desktopSurface(tester);
     await pumpApp(tester);
     await closeConnectionPopup(tester);
@@ -582,35 +621,256 @@ void main() {
     await tester.tap(find.text('Insert Row').first);
     await pumpFrame(tester);
 
-    final editor = tester.widget<EditableText>(
-      find
-          .descendant(
-            of: find.byType(InsertDocumentModal),
-            matching: find.byType(EditableText),
-          )
-          .first,
+    // A form, not a JSON blob: one labelled field per `publishers` column.
+    final modal = find.byType(InsertDocumentModal);
+    expect(modal, findsOneWidget);
+    expect(
+      find.descendant(of: modal, matching: find.text('ROW VALUES (JSON)')),
+      findsNothing,
     );
-    final template = editor.controller.text;
-    // The template mirrors `publishers`, not a generic fixed row.
-    expect(template, contains('"name"'));
-    expect(template, contains('"city"'));
-    expect(template, contains('"country"'));
-    expect(template, contains('"founded_year"'));
-    for (final foreign in const ['"title"', '"status"', '"created_at"']) {
-      expect(template, isNot(contains(foreign)), reason: foreign);
+    for (final column in const ['name', 'city', 'country', 'founded_year']) {
+      expect(
+        find.descendant(of: modal, matching: find.text(column)),
+        findsWidgets,
+        reason: column,
+      );
+    }
+    // Column names the table does not have must not appear as fields.
+    for (final foreign in const ['title', 'status', 'created_at']) {
+      expect(
+        find.descendant(of: modal, matching: find.text(foreign)),
+        findsNothing,
+        reason: foreign,
+      );
     }
 
-    // Inserting it must not grow `publishers` with columns it does not have:
-    // SampleSqlEngine mirrors unknown keys into new columns.
-    await tester.tap(find.text('Insert').first);
+    // Typing into the form fields and submitting writes those columns.
+    final inputs = tester
+        .widgetList<EditableText>(
+          find.descendant(of: modal, matching: find.byType(EditableText)),
+        )
+        .toList();
+    expect(inputs, hasLength(5)); // id, name, city, country, founded_year
+    await tester.enterText(
+      find.descendant(of: modal, matching: find.byType(EditableText)).at(1),
+      'Test Press',
+    );
+    await tester.enterText(
+      find.descendant(of: modal, matching: find.byType(EditableText)).at(2),
+      'Jakarta',
+    );
+    await pumpFrame(tester);
+
+    // The footer action is labelled "Insert Row", so tap it inside the modal.
+    await tester.tap(
+      find.descendant(of: modal, matching: find.byType(CompassPrimaryButton)),
+    );
     await tester.pump();
     await tester.pump();
+
     final table = databaseEngine.getTable('library', 'public', 'publishers')!;
+    final inserted = table.rows.first;
+    expect(inserted.data['name'], 'Test Press');
+    expect(inserted.data['city'], 'Jakarta');
+    // 50 seeded publishers plus the one this form inserted.
+    expect(table.rows, hasLength(51));
+    // The form never invents columns the table does not have.
     final names = table.columns.map((column) => column.name).toList();
     expect(names, containsAll(<String>['name', 'city', 'country']));
     expect(names, isNot(contains('title')));
     expect(names, isNot(contains('status')));
     expect(names, isNot(contains('created_at')));
+  });
+
+  testWidgets('Edit Row opens the same form prefilled and saves changes', (
+    tester,
+  ) async {
+    desktopSurface(tester);
+    await pumpApp(tester);
+    await closeConnectionPopup(tester);
+
+    await tester.tap(find.text('publishers').first);
+    await pumpFrame(tester);
+
+    await tester.tap(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is CompassIconButton &&
+            widget.semanticLabel == 'Edit row',
+      ).first,
+    );
+    await pumpFrame(tester);
+
+    final modal = find.byType(InsertDocumentModal);
+    expect(modal, findsOneWidget);
+    // The edit dialog is the form, not a JSON editor.
+    expect(
+      find.descendant(of: modal, matching: find.text('ROW VALUES (JSON)')),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: modal, matching: find.text('Edit Row')),
+      findsOneWidget,
+    );
+
+    // The existing row's values are prefilled into the fields.
+    final fields = tester
+        .widgetList<EditableText>(
+          find.descendant(of: modal, matching: find.byType(EditableText)),
+        )
+        .toList();
+    final texts = fields.map((field) => field.controller.text).toList();
+    final table = databaseEngine.getTable('library', 'public', 'publishers')!;
+    final target = table.rows.first;
+    expect(texts, contains(target.data['name'] as String));
+    expect(texts, contains(target.data['city'] as String));
+
+    // The primary key identifies the row, so it is read-only while editing.
+    final keyField = fields.firstWhere(
+      (field) => field.controller.text == target.id,
+    );
+    expect(keyField.readOnly, isTrue);
+
+    // Change the city and save; the row is updated in place.
+    final cityIndex = table.columns.indexWhere((c) => c.name == 'city');
+    await tester.enterText(
+      find.descendant(of: modal, matching: find.byType(EditableText)).at(
+        // Field order follows the column order, offset by the JSON-free form.
+        cityIndex,
+      ),
+      'Rotterdam',
+    );
+    await pumpFrame(tester);
+    await tester.tap(
+      find.descendant(of: modal, matching: find.byType(CompassPrimaryButton)),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    final updated = table.rows.firstWhere((row) => row.id == target.id);
+    expect(updated.data['city'], 'Rotterdam');
+    // An update must not change the row count.
+    expect(table.rows, hasLength(50));
+  });
+
+  testWidgets('edit form distinguishes NULL from an empty value', (tester) async {
+    desktopSurface(tester);
+    await pumpApp(tester);
+    await closeConnectionPopup(tester);
+
+    // Give `publishers` a nullable column with a NULL first row.
+    final table = databaseEngine.getTable('library', 'public', 'publishers')!;
+    await databaseEngine.applyColumnChange(
+      'library',
+      'public',
+      'publishers',
+      SqlColumnChange.add(
+        const SqlColumn(name: 'notes', type: 'TEXT', nullable: true),
+      ),
+    );
+    const targetId = '60c72b2f9b1d8b0015f8a010';
+    table.rows.firstWhere((row) => row.id == targetId).data['notes'] = null;
+
+    await tester.tap(find.text('publishers').first);
+    await pumpFrame(tester);
+    await tester.tap(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is CompassIconButton &&
+            widget.semanticLabel == 'Edit row',
+      ).first,
+    );
+    await pumpFrame(tester);
+
+    final modal = find.byType(InsertDocumentModal);
+    // The NULL column starts as an explicit NULL, not a blank text box.
+    expect(
+      find.descendant(of: modal, matching: find.text('NULL — no value')),
+      findsOneWidget,
+    );
+
+    // Clearing the NULL flag lets the user type, and '' is then saved as ''
+    // rather than as NULL.
+    await tester.tap(
+      find.descendant(of: modal, matching: find.text('NULL')),
+    );
+    await pumpFrame(tester);
+    expect(
+      find.descendant(of: modal, matching: find.text('NULL — no value')),
+      findsNothing,
+    );
+
+    const notesIndex = 5; // id, name, city, country, founded_year, notes
+    await tester.enterText(
+      find.descendant(of: modal, matching: find.byType(EditableText)).at(
+        notesIndex,
+      ),
+      '',
+    );
+    await pumpFrame(tester);
+    await tester.tap(
+      find.descendant(of: modal, matching: find.byType(CompassPrimaryButton)),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    var saved = table.rows.firstWhere((row) => row.id == targetId);
+    expect(saved.data['notes'], '');
+    expect(saved.data['notes'], isNotNull);
+
+    // Setting NULL explicitly writes NULL back.
+    await tester.tap(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is CompassIconButton &&
+            widget.semanticLabel == 'Edit row',
+      ).first,
+    );
+    await pumpFrame(tester);
+    final nullToggle = find.descendant(of: modal, matching: find.text('NULL'));
+    await tester.ensureVisible(nullToggle);
+    await pumpFrame(tester);
+    await tester.tap(nullToggle);
+    await pumpFrame(tester);
+    // The control now reads as NULL, so submitting sends NULL.
+    expect(
+      find.descendant(of: modal, matching: find.text('NULL — no value')),
+      findsOneWidget,
+    );
+    final saveButton = find.descendant(
+      of: modal,
+      matching: find.byType(CompassPrimaryButton),
+    );
+    await tester.ensureVisible(saveButton);
+    await pumpFrame(tester);
+    await tester.tap(saveButton);
+    await tester.pump();
+    await tester.pump();
+
+    saved = table.rows.firstWhere((row) => row.id == targetId);
+    expect(saved.data['notes'], isNull);
+  });
+
+  testWidgets('rows tab shows a loading state instead of an empty table', (
+    tester,
+  ) async {
+    desktopSurface(tester);
+    await pumpApp(tester);
+    await closeConnectionPopup(tester);
+
+    // A live table whose rows are still in flight: no rows yet, loading set.
+    databaseEngine.getTable('library', 'public', 'books')!
+      ..rows.clear()
+      ..isLoading = true;
+    await tester.pump();
+
+    await tester.tap(find.text('books').first);
+    await pumpFrame(tester);
+
+    // Not "No Rows Found": the table is being read, not empty. The query bar
+    // also reports the in-flight query, so more than one caption is expected.
+    expect(find.text('No Rows Found'), findsNothing);
+    expect(find.textContaining('Loading rows'), findsWidgets);
   });
 
   testWidgets(

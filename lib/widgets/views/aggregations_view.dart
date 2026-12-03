@@ -13,6 +13,7 @@ import '../../utils/sql_syntax_text_controller.dart';
 import '../compass_hover.dart';
 import '../compass_icon_button.dart';
 import '../modals/compass_modal.dart';
+import 'tab_status_views.dart';
 
 /// Raw SQL editor for the Query tab.
 ///
@@ -541,13 +542,17 @@ class _SqlQueryViewState extends State<SqlQueryView> {
           ),
           if (result != null && (result.rows.isNotEmpty || _resultPage > 0))
             _buildResultPagination(result),
-          if (result == null)
-            Padding(
-              padding: const EdgeInsets.all(16.0),
-              child: Text(
-                'Run a statement to see its results here.',
-                style: CompassTypography.caption(color: _theme.textMuted),
-              ),
+          if (result == null && _isRunning)
+            const TabLoadingState(
+              what: 'results',
+              detail: 'Running the statement on the server.',
+              compact: true,
+            )
+          else if (result == null)
+            const TabEmptyState(
+              message: 'No results yet',
+              hint: 'Run a statement to see its results here.',
+              compact: true,
             )
           else if (result.rows.isEmpty)
             Padding(

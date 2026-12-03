@@ -6,6 +6,7 @@ import '../../theme/compass_colors.dart';
 import '../../theme/compass_theme.dart';
 import '../../theme/compass_typography.dart';
 import '../compass_icon_button.dart';
+import 'tab_status_views.dart';
 
 /// Index manager for a SQL table.
 ///
@@ -180,13 +181,17 @@ class IndexesView extends StatelessWidget {
                   ],
                 ),
               ),
-              if (table.indexes.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.all(16.0),
-                  child: Text(
-                    'No indexes on this table',
-                    style: CompassTypography.caption(color: theme.textMuted),
-                  ),
+              if (!table.metadataLoaded || table.isLoading)
+                TabLoadingState(
+                  what: 'indexes',
+                  objectName: table.qualifiedName,
+                  compact: true,
+                )
+              else if (table.indexes.isEmpty)
+                const TabEmptyState(
+                  message: 'No indexes on this table',
+                  hint: 'Rows are read by scanning the table.',
+                  compact: true,
                 ),
               for (final index in table.indexes)
                 Container(

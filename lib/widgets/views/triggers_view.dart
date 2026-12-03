@@ -4,6 +4,7 @@ import '../../icons/compass_svg_icons.dart';
 import '../../models/sql_models.dart';
 import '../../theme/compass_theme.dart';
 import '../../theme/compass_typography.dart';
+import 'tab_status_views.dart';
 
 /// Triggers defined on a SQL table.
 ///
@@ -67,25 +68,30 @@ class TriggersView extends StatelessWidget {
             borderRadius: BorderRadius.circular(8.0),
             border: Border.all(color: theme.border, width: 1.0),
           ),
-          child: table.triggers.isEmpty
-              ? Padding(
-                  padding: const EdgeInsets.all(16.0),
-                  child: Text(
-                    'No triggers on this ${table.isView ? 'view' : 'table'}',
-                    style: CompassTypography.caption(color: theme.textMuted),
-                  ),
+          child: !table.metadataLoaded || table.isLoading
+              ? TabLoadingState(
+                  what: 'triggers',
+                  objectName: table.qualifiedName,
+                  compact: true,
                 )
-              : SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _buildHeader(theme),
-                      for (final trigger in table.triggers)
-                        _buildRow(trigger, theme),
-                    ],
-                  ),
-                ),
+              : table.triggers.isEmpty
+                  ? TabEmptyState(
+                      message:
+                          'No triggers on this ${table.isView ? 'view' : 'table'}',
+                      hint: 'No trigger functions are attached here.',
+                      compact: true,
+                    )
+                  : SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _buildHeader(theme),
+                          for (final trigger in table.triggers)
+                            _buildRow(trigger, theme),
+                        ],
+                      ),
+                    ),
         ),
       ],
     );
