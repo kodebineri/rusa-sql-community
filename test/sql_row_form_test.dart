@@ -208,6 +208,105 @@ void main() {
     });
   });
 
+  group('live field validation', () {
+    test('an integer column rejects text and accepts numbers', () {
+      final column = _col('year', 'INTEGER', nullable: false);
+      final bad = checkDraft(const FieldDraft(text: 'hello'), column);
+      expect(bad.status, FieldStatus.invalid);
+      expect(bad.message, contains('whole number'));
+
+      final good = checkDraft(const FieldDraft(text: '1985'), column);
+      expect(good.status, FieldStatus.valid);
+      expect(good.message, isNull);
+    });
+
+    test('a numeric column rejects non-numbers', () {
+      final column = _col('rating', 'NUMERIC(3,1)');
+      expect(
+        checkDraft(const FieldDraft(text: 'abc'), column).status,
+        FieldStatus.invalid,
+      );
+      expect(
+        checkDraft(const FieldDraft(text: '4.5'), column).status,
+        FieldStatus.valid,
+      );
+    });
+
+    test('a text column accepts anything, including an empty string', () {
+      final column = _col('name', 'TEXT', nullable: false);
+      expect(checkDraft(const FieldDraft(text: 'Apex'), column).status,
+          FieldStatus.valid);
+      // '' is a real value for TEXT, not an error and not NULL.
+      expect(checkDraft(const FieldDraft(text: ''), column).status,
+          FieldStatus.valid);
+    });
+
+    test('malformed JSON is flagged, valid JSON passes', () {
+      final column = _col('meta', 'JSONB');
+      expect(
+        checkDraft(const FieldDraft(text: '{oops'), column).status,
+        FieldStatus.invalid,
+      );
+      expect(
+        checkDraft(const FieldDraft(text: '{"a": 1}'), column).status,
+        FieldStatus.valid,
+      );
+    });
+
+    test('an array column rejects a bare object', () {
+      final column = _col('tags', 'TEXT[]');
+      expect(
+        checkDraft(const FieldDraft(text: '{"a": 1}'), column).status,
+        FieldStatus.invalid,
+      );
+      expect(
+        checkDraft(const FieldDraft(text: '["sql"]'), column).status,
+        FieldStatus.valid,
+      );
+    });
+
+    test('an empty required numeric field is flagged', () {
+      final column = _col('year', 'INTEGER', nullable: false);
+      final check = checkDraft(const FieldDraft(text: ''), column);
+      expect(check.status, FieldStatus.invalid);
+      expect(check.message, contains('NOT NULL'));
+    });
+
+    test('NULL and DEFAULT are blank, not invalid', () {
+      final column = _col('city', 'TEXT');
+      expect(
+        checkDraft(const FieldDraft(isNull: true), column).status,
+        FieldStatus.blank,
+      );
+      expect(
+        checkDraft(const FieldDraft(forDefault: true), column).status,
+        FieldStatus.blank,
+      );
+    });
+
+    test('a blank nullable non-text field is not flagged', () {
+      // An empty numeric box means NULL, so there is nothing to validate.
+      expect(
+        checkDraft(const FieldDraft(text: ''), _col('rating', 'NUMERIC')).status,
+        FieldStatus.blank,
+      );
+    });
+
+    test('allFieldsValid gates submit on any invalid field', () {
+      final good = [
+        (const FieldDraft(text: '7'), _col('n', 'INTEGER')),
+        (const FieldDraft(text: 'ok'), _col('t', 'TEXT')),
+      ];
+      expect(allFieldsValid(good), isTrue);
+
+      final bad = [
+        ...good,
+        (const FieldDraft(text: 'nope'), _col('n2', 'INTEGER')),
+      ];
+      expect(allFieldsValid(bad), isFalse);
+    });
+  });
+
   group('column traits', () {
     test('boolean and json columns are detected across dialects', () {
       expect(isBooleanColumn(_col('a', 'BOOLEAN')), isTrue);

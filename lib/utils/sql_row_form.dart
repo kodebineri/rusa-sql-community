@@ -97,6 +97,63 @@ class FieldDraft {
   }
 }
 
+/// The live validation state of one form field.
+///
+/// Drives the status icon in the row editor: a check when the typed value can
+/// be stored in the column, an alert when it cannot, and nothing when the field
+/// is deliberately blank (NULL / DEFAULT / an empty nullable value).
+enum FieldStatus {
+  /// A value was entered and it parses into the column's type.
+  valid,
+
+  /// The text cannot be stored in this column (wrong datatype, malformed JSON,
+  /// NULL where the column forbids it, or a required field left empty).
+  invalid,
+
+  /// Intentionally empty, so there is nothing to validate.
+  blank,
+}
+
+/// Result of validating one field: the [status] plus a human-readable
+/// [message] (only set when the status is [FieldStatus.invalid]).
+typedef FieldCheck = ({FieldStatus status, String? message});
+
+const FieldCheck blankFieldCheck = (status: FieldStatus.blank, message: null);
+const FieldCheck _validCheck = (status: FieldStatus.valid, message: null);
+
+/// Validates a field without writing anything, for the live status icon.
+///
+/// Unlike [parseDraft] this is purely diagnostic: it reports *why* the text
+/// would be rejected so the modal can show it beside the input.
+FieldCheck checkDraft(FieldDraft draft, SqlColumn column) {
+  if (draft.forDefault || draft.isNull) return blankFieldCheck;
+
+  final text = draft.text;
+  if (text.trim().isEmpty) {
+    // An empty string is a real value for a text column, but an empty box in a
+    // nullable column means NULL — neither is an error to flag.
+    if (_isTextType(_normalizedBaseType(column.type))) return _validCheck;
+    if (column.nullable) return blankFieldCheck;
+    return (
+      status: FieldStatus.invalid,
+      message: '"${column.name}" is NOT NULL; enter a value.',
+    );
+  }
+
+  final parsed = parseFieldValue(text, column);
+  if (parsed.error != null) {
+    return (status: FieldStatus.invalid, message: parsed.error);
+  }
+  return _validCheck;
+}
+
+/// True when every field satisfies [checkDraft]; used to gate submit.
+bool allFieldsValid(
+  Iterable<(FieldDraft, SqlColumn)> fields,
+) =>
+    fields.every((entry) =>
+        checkDraft(entry.$1, entry.$2).status != FieldStatus.invalid);
+
 /// True when the column should be edited as a checkbox rather than a text box.
 bool isBooleanColumn(SqlColumn column) {
   final base = _normalizedBaseType(column.type);

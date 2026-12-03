@@ -873,6 +873,77 @@ void main() {
     expect(find.textContaining('Loading rows'), findsWidgets);
   });
 
+  testWidgets('row form flags a wrong datatype as you type', (tester) async {
+    desktopSurface(tester);
+    await pumpApp(tester);
+    await closeConnectionPopup(tester);
+
+    await tester.tap(find.text('books').first);
+    await pumpFrame(tester);
+    await tester.tap(find.text('Insert Row').first);
+    await pumpFrame(tester);
+
+    final modal = find.byType(InsertDocumentModal);
+    expect(modal, findsOneWidget);
+
+    // `published_year` is INTEGER; find its field by walking the columns.
+    final table = databaseEngine.getTable('library', 'public', 'books')!;
+    final index =
+        table.columns.indexWhere((column) => column.name == 'published_year');
+    expect(index, greaterThanOrEqualTo(0));
+
+    Finder fieldAt(int i) => find
+        .descendant(of: modal, matching: find.byType(EditableText))
+        .at(i);
+
+    // A number is accepted: no error styling and no inline message.
+    await tester.enterText(fieldAt(index), '2026');
+    await pumpFrame(tester);
+    expect(find.textContaining('expects a whole number'), findsNothing);
+
+    // Typing text into the integer column marks it wrong.
+    await tester.enterText(fieldAt(index), 'nineteen');
+    await pumpFrame(tester);
+    expect(
+      find.descendant(
+        of: modal,
+        matching: find.textContaining('expects a whole number'),
+      ),
+      findsOneWidget,
+    );
+    // The field also shows the error status icon, and the input border turns
+    // red, so the problem is visible without reading the message.
+    final invalidField = tester.widget<CompassInput>(
+      find.descendant(
+        of: modal,
+        matching: find.byType(CompassInput),
+      ).at(index),
+    );
+    expect(invalidField.hasError, isTrue);
+    expect(
+      find.descendant(
+        of: modal,
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is CompassSvg &&
+              widget.svgString == CompassSvgIcons.activity,
+        ),
+      ),
+      findsWidgets,
+    );
+
+    // Clearing back to a valid value removes the message again.
+    await tester.enterText(fieldAt(index), '1999');
+    await pumpFrame(tester);
+    expect(
+      find.descendant(
+        of: modal,
+        matching: find.textContaining('expects a whole number'),
+      ),
+      findsNothing,
+    );
+  });
+
   testWidgets(
     'section tabs switch between rows, query, structure and indexes',
     (tester) async {

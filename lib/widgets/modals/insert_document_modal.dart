@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import '../../icons/compass_svg_icons.dart';
 import '../../models/sql_models.dart';
+import '../../theme/compass_colors.dart';
 import '../../theme/compass_density.dart';
 import '../../theme/compass_theme.dart';
 import '../../theme/compass_typography.dart';
@@ -352,6 +353,7 @@ class _InsertDocumentModalState extends State<InsertDocumentModal> {
     final showDefault = field.canUseDefault && !_isEdit;
     final showNull = field.canBeNull && !readOnly;
     final blank = field.draft.isBlank;
+    final check = readOnly ? blankFieldCheck : checkDraft(_currentDraft(field), column);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -359,8 +361,12 @@ class _InsertDocumentModalState extends State<InsertDocumentModal> {
         CompassFieldLabel(
           label: column.name,
           hint: traits.join(' · '),
-          trailing: field.isPrimaryKey && !readOnly
-              ? Padding(
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (!blank) _FieldStatusIcon(status: check.status),
+              if (field.isPrimaryKey && !readOnly)
+                Padding(
                   padding: const EdgeInsets.only(left: 6.0),
                   child: CompassIconButton(
                     svgString: CompassSvgIcons.rotateCcw,
@@ -370,8 +376,9 @@ class _InsertDocumentModalState extends State<InsertDocumentModal> {
                     color: theme.accent,
                     semanticLabel: 'Generate new primary key',
                   ),
-                )
-              : null,
+                ),
+            ],
+          ),
         ),
         if (showNull || showDefault)
           Padding(
@@ -436,14 +443,47 @@ class _InsertDocumentModalState extends State<InsertDocumentModal> {
             minLinesAuto: !isJsonColumn(column),
             minLines: isJsonColumn(column) ? 5 : null,
             autoIndent: isJsonColumn(column),
-            onChanged: (_) {
-              if (_errorMsg != null) setState(() => _errorMsg = null);
-            },
+            hasError: check.status == FieldStatus.invalid,
+            suffix: readOnly
+                ? null
+                : _FieldStatusIcon(status: check.status, size: 14.0),
+            onChanged: (_) => setState(() {
+              // Rebuild so the status icon follows the text as it is typed.
+              _errorMsg = null;
+            }),
             onSubmitted: (_) => _submit(),
+          ),
+        if (check.status == FieldStatus.invalid && check.message != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 4.0),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const CompassSvg(
+                  svgString: CompassSvgIcons.activity,
+                  size: 11.0,
+                  color: CompassColors.errorRed,
+                ),
+                const SizedBox(width: 5.0),
+                Expanded(
+                  child: Text(
+                    check.message!,
+                    style: CompassTypography.caption(
+                      color: CompassColors.errorRed,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
       ],
     );
   }
+
+  /// The draft the input currently represents, including typed text.
+  FieldDraft _currentDraft(_RowField field) => field.controller == null
+      ? field.draft
+      : field.draft.withText(field.controller!.text);
 
   /// Tri-state boolean: NULL (when allowed) → false → true → NULL.
   Widget _buildBooleanField(_RowField field, {required bool readOnly}) {
@@ -506,6 +546,40 @@ class _InsertDocumentModalState extends State<InsertDocumentModal> {
         return false;
     }
     return null;
+  }
+}
+
+/// Status icon beside an input: a check when the value is storable, an alert
+/// when the datatype is wrong. Renders nothing for an intentionally blank field.
+class _FieldStatusIcon extends StatelessWidget {
+  const _FieldStatusIcon({required this.status, this.size = 12.0});
+
+  final FieldStatus status;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = CompassTheme.of(context);
+    final (svg, color, label) = switch (status) {
+      FieldStatus.valid => (
+          CompassSvgIcons.check,
+          theme.accent,
+          'Value is valid for this column',
+        ),
+      FieldStatus.invalid => (
+          CompassSvgIcons.activity,
+          CompassColors.errorRed,
+          'Value does not match this column type',
+        ),
+      FieldStatus.blank => (CompassSvgIcons.check, theme.textMuted, ''),
+    };
+    if (status == FieldStatus.blank) return const SizedBox.shrink();
+
+    return Semantics(
+      label: label,
+      image: true,
+      child: CompassSvg(svgString: svg, size: size, color: color),
+    );
   }
 }
 

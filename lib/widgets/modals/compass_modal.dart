@@ -243,6 +243,12 @@ class CompassInput extends StatefulWidget {
   final bool readOnly;
   final bool autoIndent;
 
+  /// Paints the field's border in the error colour, for invalid input.
+  ///
+  /// Purely visual: the caller pairs it with its own message, since the input
+  /// does not know what makes a value invalid.
+  final bool hasError;
+
   /// Optional widget rendered inside the field, after the text (e.g. a copy
   /// button). It sits within the field's border, not beside it.
   final Widget? suffix;
@@ -261,6 +267,7 @@ class CompassInput extends StatefulWidget {
     this.obscureText = false,
     this.readOnly = false,
     this.autoIndent = false,
+    this.hasError = false,
     this.suffix,
     this.onChanged,
     this.onSubmitted,
@@ -300,7 +307,12 @@ class _CompassInputState extends State<CompassInput> {
         decoration: BoxDecoration(
           color: _theme.bgInput,
           borderRadius: BorderRadius.circular(6.0),
-          border: Border.all(color: _theme.border, width: 1.0),
+          border: Border.all(
+            color: widget.hasError
+                ? CompassColors.errorRed
+                : _theme.border,
+            width: 1.0,
+          ),
         ),
         child: ValueListenableBuilder<TextEditingValue>(
           valueListenable: widget.controller,
