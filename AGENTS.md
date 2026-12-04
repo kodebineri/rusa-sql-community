@@ -11,6 +11,13 @@ seeded with sample tables; connecting to a real server swaps the global engine
 instance (`PostgresService`, `MysqlService` or `SqlServerService`).
 
 - Active product: `lib/` (Dart/Flutter) — this is what you modify.
+- **Repository:** <https://github.com/kodebineri/rusa-sql-community> (public, GPL-3.0).
+  Note the repo slug is `rusa-sql-community`, while the *package* names stay `rusasql`
+  (`README.md`, workflow `Homepage`/`URL`, Pages site `https://kodebineri.github.io/rusa-sql-community/`).
+  The GitHub Pages base URL follows the repo name, so any rename must be mirrored in
+  `README.md`, `docs/play-store-listing.md`, and the RPM `.repo`/Pages URLs in
+  `.github/workflows/build-linux-packages.yml` (the RPM `baseurl` derives from
+  `github.event.repository.name`, so it follows automatically; hard-coded ones do not).
 - **State:** no Provider/Riverpod/Bloc; app state lives in `_CompassAppState` (`lib/main.dart`)
   and is updated with `setState`. Tabs are state, not routes.
 - The React/TSX reference app it was ported from is **deleted from the repo** (commit
@@ -124,6 +131,22 @@ for the new models, engine and widget callbacks; read it before touching data or
   the native `windows-11-arm` runner (public repos only) and clones the SDK from git
   because Flutter ships no Windows Arm64 SDK archive yet; each leg asserts the built
   `rusasql.exe` PE machine field (`0x8664` / `0xAA64`) before packaging.
+  **Pages must be enabled with Source: GitHub Actions** (not "Deploy from a branch"), or
+  `deploy-pages@v4` fails and the README's `KEY.gpg` / `apt/` / `arch/` / `rpm/` URLs 404.
+  `KEY.gpg` is *generated* by the job (`gpg --armor --export`), not uploaded — so the
+  `GPG_PRIVATE_KEY` secret must be the same key committed as `public.key`, or the published
+  key won't match the fingerprint the README tells users to trust. The
+  `preflight-signing-key` job enforces this: it imports the secret, compares its fingerprint
+  with `public.key`, and gates `build-deb`/`build-arch`/`build-rpm` on a match, so a wrong
+  key fails in seconds rather than after six artifact builds. Current signing key:
+  **Ed25519** `17D8 446B 856B 5B50 98C0 E137 D689 76D1 4E51 EB9F` (uid
+  `Kodebineri Software <kodebineri@gmail.com>`); the README's fingerprint and
+  `pacman-key --lsign-key` must be updated whenever it changes.
+  **RPM signing gotcha:** `rpmsign` accepts no gpg options. `--pinentry-mode` /
+  `--passphrase-fd` belong in `%_gpg_sign_cmd_extra_args` in `~/.rpmmacros`; passing them
+  to `rpmsign` aborts with `unknown option` and leaves the package unsigned, which used to
+  slip through to the "RPM build warnings" block instead of failing the job. The step now
+  runs `rpm -Kv` and exits non-zero if a package is unsigned.
 
 ## Commands
 

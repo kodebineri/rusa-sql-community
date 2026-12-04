@@ -17,9 +17,53 @@ concurrency:
 
 jobs:
   # ---------------------------------------------------------------------------
+  # 0. Preflight: the signing key must be the key the README tells users to trust
+  # ---------------------------------------------------------------------------
+  # The publish job exports the *public* half of GPG_PRIVATE_KEY as KEY.gpg and
+  # RPM-GPG-KEY-rusasql. If that secret is a different key from `public.key`,
+  # every package verifies on CI (the key is imported locally) but fails on user
+  # machines, because `pacman-key --lsign-key <id>` trusts the committed id.
+  # This happened once; fail before building 6 artifacts instead.
+  preflight-signing-key:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Verify GPG_PRIVATE_KEY matches public.key
+        run: |
+          set -eu
+          if [ -z "${{ secrets.GPG_PRIVATE_KEY }}" ]; then
+            echo "Error: GPG_PRIVATE_KEY secret is missing or empty."
+            exit 1
+          fi
+          export GNUPGHOME="$(mktemp -d)"
+          trap 'rm -rf "$GNUPGHOME"' EXIT
+          echo "${{ secrets.GPG_PRIVATE_KEY }}" | gpg --batch --import
+
+          secret_fp=$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr:/ {print $10; exit}')
+          committed_fp=$(gpg --show-keys --with-colons public.key | awk -F: '/^fpr:/ {print $10; exit}')
+
+          echo "committed public.key : $committed_fp"
+          echo "GPG_PRIVATE_KEY      : $secret_fp"
+
+          if [ "$secret_fp" != "$committed_fp" ]; then
+            cat <<MSG
+          Error: the signing key in GPG_PRIVATE_KEY does not match public.key.
+          Users are told to trust the committed key, so publishing with another
+          key makes every APT/pacman/DNF signature check fail. Either put the
+          private half of $committed_fp in the secret, or replace public.key and
+          update the fingerprint + --lsign-key instructions in README.md.
+          MSG
+            exit 1
+          fi
+          echo "Signing key matches public.key."
+
+  # ---------------------------------------------------------------------------
   # 1. Debian/Ubuntu package (amd64 + arm64)
   # ---------------------------------------------------------------------------
   build-deb:
+    needs: preflight-signing-key
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
@@ -129,6 +173,7 @@ jobs:
   # 2. Arch Linux package (x86_64 + aarch64)
   # ---------------------------------------------------------------------------
   build-arch:
+    needs: preflight-signing-key
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
@@ -219,7 +264,7 @@ jobs:
           pkgname = ${PKG_NAME}
           pkgver = ${PKG_VERSION}-${PKG_RELEASE}
           pkgdesc = Rusa SQL database client (${ARCH})
-          url = https://github.com/kodebineri/rusasql
+          url = https://github.com/kodebineri/rusa-sql-community
           builddate = $(date +%s)
           packager = Kodebineri <kodebineri@gmail.com>
           size = $(du -sb "${PKG_DIR}" | cut -f1)
@@ -256,6 +301,7 @@ jobs:
   # 3. Fedora/RPM package (x86_64 + aarch64)
   # ---------------------------------------------------------------------------
   build-rpm:
+    needs: preflight-signing-key
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
@@ -417,22 +463,49 @@ jobs:
             %_gpgbin /usr/bin/gpg
             EOF
 
+            # rpmsign has NO --pinentry-mode/--passphrase-fd options: it accepts
+            # only its own flags and expands %__gpg_sign_cmd to do the signing,
+            # so passing a gpg option here fails with
+            #   rpmsign: --pinentry-mode: unknown option
+            # and leaves the package unsigned (the old behaviour).
+            #
+            # rpm's own macro already interpolates %{?_gpg_sign_cmd_extra_args}
+            # into the gpg command line, so append the unattended-signing flags
+            # there instead of replacing %__gpg_sign_cmd wholesale — that keeps
+            # the `-u <key>`, digest and filename handling from the distro.
+            cat <<'EOF' >> ~/.rpmmacros
+            %_gpg_sign_cmd_extra_args --pinentry-mode loopback --passphrase-fd 3
+            EOF
+
             for rpm_file in dist/*.rpm; do
               echo "Signing $rpm_file..."
+              # The passphrase reaches gpg through fd 3 (see the macro above).
+              # The file is reopened per iteration so a second rpmsign call does
+              # not read an already-exhausted descriptor.
               if [ -n "$GPG_PASS" ]; then
-                echo "$GPG_PASS" | rpmsign --addsign --pinentry-mode loopback --passphrase-fd 0 "$rpm_file"
+                printf '%s' "$GPG_PASS" > /tmp/gpg-passphrase
+                chmod 600 /tmp/gpg-passphrase
+                rpmsign --addsign "$rpm_file" 3< /tmp/gpg-passphrase
               else
                 rpmsign --addsign "$rpm_file"
               fi
-              rpm -v -K "$rpm_file"
+              # `rpm -K` exits non-zero for an unsigned or invalid package.
+              # Without this check a silently-unsigned RPM still uploads and
+              # publishes, so dnf users hit signature failures instead of CI
+              # failing here.
+              if ! rpm -Kv "$rpm_file"; then
+                echo "Error: $rpm_file is not validly signed."
+                exit 1
+              fi
             done
+
+            rm -f /tmp/gpg-passphrase
 
       - name: Upload RPM Artifact
         uses: actions/upload-artifact@v4
         with:
           name: rpm-package-${{ matrix.target_arch }}
           path: dist/*.rpm
-
   # ---------------------------------------------------------------------------
   # 4. Combine apt/, arch/, rpm/ into one Pages artifact and one release
   # ---------------------------------------------------------------------------
