@@ -543,6 +543,8 @@ jobs:
           merge-multiple: false
 
       - name: Build APT Repository
+        env:
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
         run: |
           mkdir -p public/apt
           DEB_COUNT=$(find artifacts/deb-package-* -name '*.deb' | wc -l)
@@ -553,7 +555,26 @@ jobs:
 
           aptly repo create -distribution=stable -component=main -architectures="amd64,arm64" rusasql-repo
           find artifacts/deb-package-* -name '*.deb' -print0 | xargs -0 -r aptly repo add rusasql-repo
-          aptly publish repo -batch -architectures="amd64,arm64" rusasql-repo
+
+          # aptly signs the APT `Release` file by shelling out to gpg, and it
+          # always passes `--batch`. With no passphrase supplied, gpg then dies
+          # with "Sorry, we are in batchmode - can't get input" and aptly exits
+          # non-zero. `-passphrase-file` makes aptly pass
+          # `--no-use-agent --pinentry-mode loopback --passphrase-file …`, which
+          # is what actually signs unattended. (`-passphrase` also works but
+          # leaks the secret through argv, so prefer the file.)
+          if [ -n "$GPG_PASSPHRASE" ]; then
+            PASS_FILE="$(mktemp)"
+            printf '%s' "$GPG_PASSPHRASE" > "$PASS_FILE"
+            chmod 600 "$PASS_FILE"
+            aptly publish repo -batch -passphrase-file "$PASS_FILE" \
+              -architectures="amd64,arm64" rusasql-repo
+            rm -f "$PASS_FILE"
+          else
+            echo "::warning::GPG_PASSPHRASE is empty; signing only works if the key has no passphrase."
+            aptly publish repo -batch -architectures="amd64,arm64" rusasql-repo
+          fi
+
           cp -r ~/.aptly/public/* public/apt/
           gpg --armor --export "$KEY_ID" > public/apt/KEY.gpg
 
@@ -564,6 +585,40 @@ jobs:
           mkdir -p public/arch/x86_64 public/arch/aarch64
           mv artifacts/pacman-package-x86_64/*-x86_64.pkg.tar.zst public/arch/x86_64/ 2>/dev/null || true
           mv artifacts/pacman-package-aarch64/*-aarch64.pkg.tar.zst public/arch/aarch64/ 2>/dev/null || true
+
+          # `repo-add --sign` shells out to plain `gpg --detach-sign`, which has
+          # no passphrase flag and no loopback mode — under CI it would hang or
+          # fail exactly like aptly did. The only workable hook is the agent, so
+          # cache the passphrase for this key's keygrip up front.
+          if [ -n "$GPG_PASSPHRASE" ]; then
+            grep -q '^allow-preset-passphrase' ~/.gnupg/gpg-agent.conf 2>/dev/null \
+              || echo 'allow-preset-passphrase' >> ~/.gnupg/gpg-agent.conf
+            gpgconf --kill gpg-agent || true
+            gpg-agent --daemon >/dev/null 2>&1 || true
+
+            KEYGRIP=$(gpg --with-colons --with-keygrip --list-secret-keys | awk -F: '
+              $1 == "sec" || $1 == "ssb" { sign = ($12 ~ /S/) }
+              $1 == "grp" && sign && !done { print $10; done = 1 }')
+            # Fall back to the primary keygrip when no usable signing key is
+            # flagged (e.g. an offline/expired primary with a signing subkey).
+            if [ -z "$KEYGRIP" ]; then
+              KEYGRIP=$(gpg --with-colons --with-keygrip --list-secret-keys \
+                | awk -F: '/^grp:/ {print $10; exit}')
+            fi
+            if [ -z "$KEYGRIP" ]; then
+              echo "Error: could not determine the GPG keygrip."
+              exit 1
+            fi
+            PRESET_BIN=$(command -v gpg-preset-passphrase \
+              || echo /usr/lib/gnupg/gpg-preset-passphrase)
+            for _ in $(seq 1 30); do
+              gpgconf --list-dirs agent-socket >/dev/null 2>&1 && break
+              sleep 1
+            done
+            printf '%s' "$GPG_PASSPHRASE" \
+              | "$PRESET_BIN" --preset "$KEYGRIP" \
+              || { echo "Error: could not cache the GPG passphrase."; exit 1; }
+          fi
 
           build_signed_repo() {
             local target_dir="$1"
@@ -584,6 +639,7 @@ jobs:
           build_signed_repo "public/arch/x86_64"
           build_signed_repo "public/arch/aarch64"
           gpg --armor --export "$KEY_ID" > public/arch/KEY.gpg
+          gpgconf --kill gpg-agent || true
 
       - name: Build RPM Repository
         uses: addnab/docker-run-action@v3

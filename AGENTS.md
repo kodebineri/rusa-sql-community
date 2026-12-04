@@ -147,6 +147,15 @@ for the new models, engine and widget callbacks; read it before touching data or
   to `rpmsign` aborts with `unknown option` and leaves the package unsigned, which used to
   slip through to the "RPM build warnings" block instead of failing the job. The step now
   runs `rpm -Kv` and exits non-zero if a package is unsigned.
+  **Unattended signing in `publish`:** every tool there shells out to `gpg --batch`, so a
+  passphrase-protected key fails with `Sorry, we are in batchmode - can't get input`
+  (aptly's message is `ERROR: unable to publish: unable to detached sign file`). Each needs
+  a different hook: aptly takes `-passphrase-file` (run it via `mktemp` + `chmod 600`, never
+  `-passphrase`, which exposes the secret in argv); `repo-add --sign` has no such flag, so
+  the `Build Pacman Repository` step presets the passphrase into gpg-agent
+  (`allow-preset-passphrase` + `gpg-preset-passphrase --preset <keygrip>`, keygrip taken
+  from the `S`-capable secret key); the Fedora container signs with `--passphrase-fd 0`
+  directly. `GPG_PASSPHRASE` must be set on each of those steps' `env:`.
 
 ## Commands
 
