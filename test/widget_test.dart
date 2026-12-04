@@ -944,6 +944,41 @@ void main() {
     );
   });
 
+  testWidgets('rows tab honours a LIMIT typed into the options panel', (
+    tester,
+  ) async {
+    desktopSurface(tester);
+    await pumpApp(tester);
+    await closeConnectionPopup(tester);
+
+    await tester.tap(find.text('books').first);
+    await pumpFrame(tester);
+
+    // Open the options panel, type a LIMIT, then press Find.
+    await tester.tap(find.text('Options'));
+    await pumpFrame(tester);
+    final fields = find.descendant(
+      of: find.byType(CompassQueryBar),
+      matching: find.byType(EditableText),
+    );
+    expect(fields.evaluate().length, greaterThanOrEqualTo(4));
+    await tester.enterText(fields.at(2), '0'); // OFFSET
+    await pumpFrame(tester);
+    await tester.enterText(fields.at(3), '5'); // LIMIT
+    await pumpFrame(tester);
+
+    // A real click on Find moves focus away from the LIMIT input first. Do the
+    // same explicitly: this is the step that used to wipe the typed value.
+    FocusManager.instance.primaryFocus?.unfocus();
+    await pumpFrame(tester);
+
+    await tester.tap(find.text('Find'));
+    await tester.pumpAndSettle();
+
+    // The pager reports the capped page: 5 rows out of the 50 seeded books.
+    expect(find.text('1 – 5 of 50'), findsOneWidget);
+  });
+
   testWidgets(
     'section tabs switch between rows, query, structure and indexes',
     (tester) async {
@@ -1455,6 +1490,76 @@ void main() {
     expect(committed!.where, "author = 'Elena'");
     expect(committed!.limit, 20);
     expect(executions, 1);
+  });
+
+  testWidgets('option fields keep the typed LIMIT and OFFSET on Find', (
+    tester,
+  ) async {
+    SqlQueryOptions committed = const SqlQueryOptions();
+    var executions = 0;
+    await tester.pumpWidget(
+      queryBarFrame(
+        options: const SqlQueryOptions(),
+        onChangeOptions: (options) => committed = options,
+        onExecute: () => executions++,
+        isOptionsExpanded: true,
+      ),
+    );
+    await pumpFrame(tester);
+
+    // ORDER BY / OFFSET / LIMIT, in that order inside the options panel.
+    final offsets = find.byType(EditableText);
+    expect(offsets.evaluate().length, greaterThanOrEqualTo(4));
+    await tester.enterText(offsets.at(2), '40'); // OFFSET
+    await pumpFrame(tester);
+    await tester.enterText(offsets.at(3), '5'); // LIMIT
+    await pumpFrame(tester);
+
+    await tester.tap(find.text('Find'));
+    await pumpFrame(tester);
+
+    expect(executions, 1);
+    expect(committed.limit, 5);
+    expect(committed.offset, 40);
+  });
+  testWidgets('typed options survive the parent echoing them back', (
+    tester,
+  ) async {
+    // Mirrors main.dart: onChangeOptions → setState, so new options are pushed
+    // straight back into the bar. A rebuild must not reset a field the user is
+    // still editing — that is what `_syncIfUnfocused` guards in
+    // didUpdateWidget, as opposed to the blur listener that was removed.
+    var committed = const SqlQueryOptions();
+    Widget frame() => queryBarFrame(
+          options: committed,
+          onChangeOptions: (options) => committed = options,
+          onExecute: () {},
+          isOptionsExpanded: true,
+        );
+
+    await tester.pumpWidget(frame());
+    await pumpFrame(tester);
+
+    await tester.enterText(find.byType(EditableText).at(3), '5');
+    await pumpFrame(tester);
+
+    // Parent echoes the committed options back (still focused: the user is
+    // mid-edit).
+    await tester.pumpWidget(frame());
+    await pumpFrame(tester);
+
+    expect(
+      tester
+          .widget<EditableText>(find.byType(EditableText).at(3))
+          .controller
+          .text,
+      '5',
+    );
+
+    // And Find still commits it once focus leaves the field.
+    await tester.tap(find.text('Find'));
+    await pumpFrame(tester);
+    expect(committed.limit, 5);
   });
 
   testWidgets('query options panel omits the COLUMNS field', (tester) async {

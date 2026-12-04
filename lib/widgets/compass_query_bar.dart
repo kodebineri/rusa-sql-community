@@ -95,20 +95,11 @@ class _CompassQueryBarState extends State<CompassQueryBar> {
     _limitController =
         TextEditingController(text: widget.options.limit.toString());
 
-    // Snap partial numeric entries back to the last committed value on blur.
-    // Blur never commits options: only Execute does.
-    _offsetFocus.addListener(() {
-      if (!_offsetFocus.hasFocus) {
-        _syncIfUnfocused(
-            _offsetController, _offsetFocus, widget.options.offset.toString());
-      }
-    });
-    _limitFocus.addListener(() {
-      if (!_limitFocus.hasFocus) {
-        _syncIfUnfocused(
-            _limitController, _limitFocus, widget.options.limit.toString());
-      }
-    });
+    // Typed options are kept until Find commits them (see the class doc).
+    // They must NOT be snapped back to the committed value on blur: focusing
+    // another field — or just tapping Find, which moves focus — used to run
+    // this and silently discard whatever the user had typed, so LIMIT 5
+    // reverted to 20 and OFFSET to 0.
   }
 
   @override
