@@ -100,7 +100,9 @@ jobs:
 
           $arch = "${{ matrix.arch }}"
           $releaseDir = "build\windows\$arch\runner\Release"
-          $exe = Join-Path $releaseDir "rusa.exe"
+          # The binary name comes from `set(BINARY_NAME ...)` in windows/CMakeLists.txt,
+          # which is `rusasql` (see AGENTS.md). It is NOT the repo name.
+          $exe = Join-Path $releaseDir "rusasql.exe"
           if (!(Test-Path $exe)) {
             throw "$exe not found - the build did not produce an $arch bundle."
           }
@@ -118,7 +120,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path "dist" | Out-Null
 
           # 1. Zip Portable Release Bundle
-          $zipName = "dist\rusa-community_${version}_windows_${arch}.zip"
+          $zipName = "dist\rusasql_${version}_windows_${arch}.zip"
           Compress-Archive -Path "$releaseDir\*" -DestinationPath $zipName -Force
 
           # Write environment variable for release asset pattern
@@ -179,7 +181,7 @@ jobs:
           ) -join '.'
 
           $srcDir = (Resolve-Path "build\windows\$arch\runner\Release").Path
-          $outFile = Join-Path (Resolve-Path "dist").Path "rusa-community_${version}_windows_${arch}_setup.exe"
+          $outFile = Join-Path (Resolve-Path "dist").Path "rusasql_${version}_windows_${arch}_setup.exe"
 
           makensis `
             /DAPP_VERSION=$version `
@@ -205,8 +207,8 @@ jobs:
         with:
           name: windows-${{ matrix.arch }}
           path: |
-            dist/rusa-community_*_windows_${{ matrix.arch }}.zip
-            dist/rusa-community_*_windows_${{ matrix.arch }}_setup.exe
+            dist/rusasql_*_windows_${{ matrix.arch }}.zip
+            dist/rusasql_*_windows_${{ matrix.arch }}_setup.exe
           if-no-files-found: warn
           retention-days: 7
 
@@ -256,8 +258,8 @@ jobs:
           # doesn't block the x64 assets; the step above already guarantees at
           # least one setup EXE is present.
           files: |
-            dist/rusa-community_*_windows_*.zip
-            dist/rusa-community_*_windows_*_setup.exe
+            dist/rusasql_*_windows_*.zip
+            dist/rusasql_*_windows_*_setup.exe
           fail_on_unmatched_files: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
