@@ -6,11 +6,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import '../../icons/compass_svg_icons.dart';
 import '../../models/sql_models.dart';
+import '../../services/row_exporter.dart';
 import '../../services/sql_engine.dart';
 import '../../theme/compass_colors.dart';
 import '../../theme/compass_theme.dart';
 import '../../theme/compass_typography.dart';
-import '../../utils/sql_export.dart';
 import '../../utils/sql_import_parser.dart';
 import '../compass_progress_bar.dart';
 import 'compass_modal.dart';
@@ -71,6 +71,9 @@ class _ImportExportModalState extends State<ImportExportModal> {
   /// 0.0–1.0 while work is measurable, null for an indeterminate bar.
   double? _progress;
   String? _progressLabel;
+
+  /// The exporter currently writing, so the dialog can cancel it.
+  RowExporter? _running;
 
   bool get _isBusy => _isImporting || _isExporting;
 
@@ -151,78 +154,53 @@ class _ImportExportModalState extends State<ImportExportModal> {
   /// Lets Flutter paint a progress update between chunks of serialization.
   Future<void> _yieldFrame() => Future<void>.delayed(Duration.zero);
 
-  List<String> _csvHeader() {
-    final keys = <String>[];
-    for (final row in widget.rows) {
-      for (final key in row.data.keys) {
-        if (!keys.contains(key)) keys.add(key);
-      }
+  /// The exporter for the current format and row set.
+  RowExporter _buildExporter() => RowExporter(
+        rows: widget.rows,
+        format: switch (_format) {
+          'csv' => SqlExportFormat.csv,
+          'sql' => SqlExportFormat.sql,
+          _ => SqlExportFormat.json,
+        },
+        tableName: widget.tableName,
+        dialect: widget.dialect,
+      );
+
+  /// Asks the running export to stop at the next row boundary.
+  void _cancelExport() => _running?.cancel();
+
+  /// Pumps [exporter] into [sink], mirroring its progress into the panel.
+  ///
+  /// Returns `null` when the export was cancelled or the widget went away.
+  Future<SqlExportSummary?> _pump(
+    RowExporter exporter,
+    SqlExportSink sink,
+  ) async {
+    _running = exporter;
+    try {
+      final summary = await runSqlExport(
+        exporter,
+        sink,
+        totalRows: widget.rows.length,
+        onProgress: (progress) {
+          if (!mounted) return;
+          final total = progress.total;
+          setState(() {
+            _progress = progress.fraction;
+            _progressLabel = total == null
+                ? 'Writing ${progress.rows} rows (${sqlHumanBytes(progress.bytes)})…'
+                : 'Writing row ${progress.rows} of $total '
+                    '(${sqlHumanBytes(progress.bytes)})…';
+          });
+        },
+      );
+      return summary;
+    } on SqlExportCancelled {
+      return null;
+    } finally {
+      _running = null;
     }
-    return keys;
   }
-
-  /// Serializes in chunks, yielding between them so the progress bar repaints
-  /// on large exports (notably "Everything" query results).
-  Future<String> _buildExportContent() async {
-    final rows = widget.rows;
-    final total = rows.length;
-
-    if (_format == 'json') {
-      final content = const JsonEncoder.withIndent('  ')
-          .convert(rows.map((row) => row.data).toList());
-      _setProgress(total, total, 'Prepared $total rows.');
-      await _yieldFrame();
-      return content;
-    }
-
-    const chunk = 25;
-    if (_format == 'sql') {
-      final columns = _csvHeader();
-      if (columns.isEmpty || rows.isEmpty) return '';
-      final buffer = StringBuffer();
-      for (var start = 0; start < rows.length; start += chunk) {
-        final end = (start + chunk > rows.length) ? rows.length : start + chunk;
-        buffer.write(
-          buildSqlInsertStatements(
-            widget.tableName,
-            columns,
-            rows.sublist(start, end).map((row) => row.data),
-            dialect: widget.dialect,
-          ),
-        );
-        if (end < rows.length) buffer.write('\n');
-        _reportChunk(end, rows.length);
-      }
-      return buffer.toString();
-    }
-
-    if (rows.isEmpty) return '';
-    final keys = _csvHeader();
-    final buffer = StringBuffer(keys.map(_csvCell).join(','));
-    for (var start = 0; start < rows.length; start += chunk) {
-      final end = (start + chunk > rows.length) ? rows.length : start + chunk;
-      for (var i = start; i < end; i++) {
-        final row = rows[i];
-        final cells = keys.map((key) {
-          final value = row[key];
-          if (value == null) return '';
-          final text =
-              value is Map || value is List ? jsonEncode(value) : '$value';
-          return _csvCell(text);
-        }).join(',');
-        buffer.write('\n$cells');
-      }
-      _reportChunk(end, rows.length);
-    }
-    return buffer.toString();
-  }
-
-  Future<void> _reportChunk(int done, int total) async {
-    _setProgress(done, total, 'Preparing row $done of $total…');
-    if (done < total) await _yieldFrame();
-  }
-
-  String _csvCell(String value) => '"${value.replaceAll('"', '""')}"';
 
   List<String> _splitCsvRow(String line) {
     final cells = <String>[];
@@ -302,16 +280,41 @@ class _ImportExportModalState extends State<ImportExportModal> {
   Future<void> _handleExport() async {
     if (_isBusy) return;
     await _beginWork('Preparing ${widget.rows.length} rows…');
+    // The clipboard is inherently in memory, so this streams into a bounded
+    // sink rather than building the whole export as one String.
+    final sink = SqlMemorySink();
     try {
-      final content = await _buildExportContent();
+      final summary = await _pump(_buildExporter(), sink);
+      if (!mounted) return;
+      if (summary == null) {
+        setState(() {
+          _statusText = 'Copy cancelled.';
+          _statusIsError = false;
+        });
+        return;
+      }
+
       _setIndeterminateProgress('Copying to clipboard…');
       await _yieldFrame();
-      await Clipboard.setData(ClipboardData(text: content));
+      final text = sink.asText();
+      await Clipboard.setData(ClipboardData(text: text));
       if (!mounted) return;
       setState(() {
-        _exportPreview = content;
-        _statusText = 'Copied ${widget.rows.length} rows to clipboard.';
+        // Only preview a bounded slice: a huge preview would freeze the UI.
+        _exportPreview = text.length > _kPreviewLimit
+            ? '${text.substring(0, _kPreviewLimit)}\n…'
+            : text;
+        _statusText = 'Copied ${summary.rows} '
+            'row${summary.rows == 1 ? '' : 's'} to clipboard '
+            '(${summary.humanSize}).';
         _statusIsError = false;
+      });
+    } on SqlExportTooLarge catch (err) {
+      if (!mounted) return;
+      setState(() {
+        _statusText = 'This export is ${err.humanLimit} or larger, too big to '
+            'copy to the clipboard. Download it to a file instead.';
+        _statusIsError = true;
       });
     } catch (err) {
       if (!mounted) return;
@@ -324,11 +327,12 @@ class _ImportExportModalState extends State<ImportExportModal> {
     }
   }
 
+  static const int _kPreviewLimit = 20000;
+
   Future<void> _handleDownload() async {
     if (_isBusy) return;
     await _beginWork('Preparing ${widget.rows.length} rows…');
     try {
-      final content = await _buildExportContent();
       final extension = _fileExtension(_format);
       final suggestedName = '${widget.tableName}.$extension';
 
@@ -342,13 +346,26 @@ class _ImportExportModalState extends State<ImportExportModal> {
       );
       if (!mounted || location == null) return;
 
-      _setIndeterminateProgress('Saving to ${location.path}…');
-      await _yieldFrame();
-      await File(location.path).writeAsString(content);
+      // Streams straight into the chosen path: the bytes never pile up in RAM,
+      // which is the whole point of exporting a large result.
+      final file = File(location.path);
+      final summary = await _pump(_buildExporter(), SqlFileSink(file));
       if (!mounted) return;
+      if (summary == null) {
+        setState(() {
+          _statusText = 'Export cancelled.';
+          _statusIsError = false;
+        });
+        return;
+      }
+
       setState(() {
-        _exportPreview = content;
-        _statusText = 'Saved ${widget.rows.length} rows to ${location.path}';
+        // The streamed content is not held anywhere, so there is nothing to
+        // preview after a download.
+        _exportPreview = '';
+        _statusText = 'Saved ${summary.rows} '
+            'row${summary.rows == 1 ? '' : 's'} (${summary.humanSize}) '
+            'to ${location.path}';
         _statusIsError = false;
       });
     } catch (err) {
@@ -1015,6 +1032,18 @@ class _ImportExportModalState extends State<ImportExportModal> {
             color: _theme.accent,
             trackColor: _theme.bgInput,
           ),
+          // Copying and exporting stream, so a large result can be abandoned
+          // mid-flight instead of the dialog locking up until it finishes.
+          if (_running != null) ...[
+            const SizedBox(height: 8.0),
+            Align(
+              alignment: Alignment.centerRight,
+              child: CompassSecondaryButton(
+                label: 'Stop',
+                onTap: _cancelExport,
+              ),
+            ),
+          ],
         ],
       ),
     );

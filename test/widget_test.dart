@@ -1,6 +1,7 @@
 // Widget tests for the SQL-era Rusa app shell and its supporting views.
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' show PointerDeviceKind;
 
@@ -23,6 +24,7 @@ import 'package:rusa_sql/services/sql_engine.dart';
 import 'package:rusa_sql/theme/compass_density.dart';
 import 'package:rusa_sql/theme/compass_theme.dart';
 import 'package:rusa_sql/theme/compass_theme_presets.dart';
+import 'package:rusa_sql/services/row_exporter.dart';
 import 'package:rusa_sql/services/sample_sql_engine.dart';
 import 'package:rusa_sql/utils/sql_result_limit.dart';
 import 'package:rusa_sql/utils/sql_syntax_text_controller.dart';
@@ -2426,6 +2428,98 @@ void main() {
     );
   });
 
+  test('a large export streams to disk', () async {
+    // 20k rows: far larger than a naive "build one String" path handles
+    // comfortably, and enough to cross several flushes.
+    final rows = <SqlRow>[
+      for (var i = 0; i < 20000; i++)
+        SqlRow('r$i', <String, dynamic>{
+          'id': 'r$i',
+          'title': 'Row number $i',
+          'padding': 'x' * 80,
+        }),
+    ];
+    final exporter = RowExporter(
+      rows: rows,
+      format: SqlExportFormat.json,
+      tableName: 'big',
+    );
+
+    final dir = await Directory.systemTemp.createTemp('rusa_big_export');
+    addTearDown(() => dir.delete(recursive: true));
+    final file = File('${dir.path}/big.json');
+
+    final summary =
+        await runSqlExport(exporter, SqlFileSink(file), totalRows: rows.length);
+
+    expect(summary.rows, 20000);
+    expect(summary.bytes, greaterThan(2 * 1024 * 1024));
+    expect(await file.length(), summary.bytes);
+
+    // The file is valid JSON and holds every row.
+    final decoded = jsonDecode(await file.readAsString()) as List<dynamic>;
+    expect(decoded, hasLength(20000));
+    expect((decoded.first as Map<String, dynamic>)['id'], 'r0');
+  });
+
+  testWidgets('export dialog streams a large clipboard copy to completion', (
+    tester,
+  ) async {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var copied = 0;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copied++;
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+
+    final rows = <SqlRow>[
+      for (var i = 0; i < 3000; i++)
+        SqlRow('r$i', <String, dynamic>{'id': 'r$i', 'title': 'Row $i'}),
+    ];
+
+    await tester.pumpWidget(
+      isolatedFrame(
+        ImportExportModal(
+          isOpen: true,
+          onClose: () {},
+          mode: ImportExportMode.export,
+          dbName: 'library',
+          schemaName: 'public',
+          tableName: 'big',
+          rows: rows,
+          onImportComplete: () {},
+        ),
+        size: const Size(1200.0, 900.0),
+        scrollable: false,
+        positioned: true,
+      ),
+    );
+    await pumpFrame(tester);
+
+    await tester.tap(
+      find.widgetWithText(CompassSecondaryButton, 'Copy'),
+    );
+    // The modal must finish on its own: the streaming loop yields with
+    // Duration.zero, which the widget-test clock needs pumped.
+    for (var i = 0; i < 400; i++) {
+      await tester.pump(const Duration(milliseconds: 1));
+      if (find.byKey(const Key('import-export-progress')).evaluate().isEmpty) {
+        break;
+      }
+    }
+
+    expect(find.byKey(const Key('import-export-progress')), findsNothing);
+    expect(copied, 1);
+    expect(
+      find.textContaining(RegExp(r'^Copied 3000 rows to clipboard \(')),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('export dialog copies SQL INSERT statements', (tester) async {
     final books = databaseEngine.getTable('library', 'public', 'books')!;
     final messenger =
@@ -2470,7 +2564,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('import-export-progress')), findsNothing);
     expect(find.textContaining('INSERT INTO books'), findsOneWidget);
-    expect(find.text('Copied 50 rows to clipboard.'), findsOneWidget);
+    // The status now also reports the serialised size.
+    expect(
+      find.textContaining(RegExp(r'^Copied 50 rows to clipboard \(')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('phone action sheet is capped to the viewport height', (

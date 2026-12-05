@@ -24,8 +24,20 @@ instance (`PostgresService`, `MysqlService` or `SqlServerService`).
   `36cbc8d`; it lives only in git history). Dart comments saying "Converted from
   `src/components/X.tsx`" point at those deleted files — don't go looking for them in the tree.
 - Platform dirs: `windows/`, `android/`, `ios/`, `linux/`, `macos/`. Linux/Windows ship as
-  packages, Android via Play; iOS and macOS are source-build only (no App Store / Mac App Store
-  and no macOS CI). The macOS Runner is preconfigured with the Rusa bundle id and icon set.
+  packages, Android via Play; iOS is source-build only. **macOS ships unsigned DMGs** built by
+  `.github/workflows/build-macos.yml` (universal + Apple-Silicon-only); there is still no
+  App Store / Mac App Store distribution, and the DMGs are ad-hoc signed and **notarization-free**,
+  so users must Control-click → Open on first launch. The macOS Runner is preconfigured with the
+  Rusa bundle id and icon set.
+- **macOS entitlements are load-bearing.** `macos/Runner/Release.entitlements` must keep
+  `com.apple.security.network.client` (database + SSH sockets) and
+  `com.apple.security.files.user-selected.read-write` (file import/export). The app is
+  sandboxed, so a missing network entitlement makes every connection fail **in release only**
+  (`SocketException: Operation not permitted, errno = 1`) while debug still works — the debug
+  profile carries its own network exceptions. `DebugProfile.entitlements` additionally needs
+  `network.server` (Flutter tooling / hot reload) and `cs.allow-jit`. The macOS workflow
+  asserts both release entitlements on the signed bundle, so a regression fails CI instead of
+  shipping a DMG nobody can connect with.
 - Saved connection profiles live in platform secure storage (`flutter_secure_storage`;
   Android `minSdk 24`, Linux needs `libsecret-1-dev` to build); EULA/theme flags stay in
   `SharedPreferences`.
@@ -332,6 +344,7 @@ in the repo — Flutter tooling only.
 | `RelationsView`, `TriggersView` (foreign keys / triggers tabs), `SqlRelation`, `SqlTrigger`, `SqlFunction` | `lib/widgets/views/relations_view.dart`, `triggers_view.dart`, `lib/models/sql_models.dart` |
 | `SshTunnel` (loopback forward through a jump host), `SshTunnelConfig` | `lib/services/ssh_tunnel.dart`, `lib/models/sql_models.dart` |
 | `importRows` (append/replace + duplicate policy + `onProgress`), `parseSqlInsertRows`, `buildSqlInsertStatements`, `SqlImportMode`, `SqlImportConflict`, `SqlImportProgressCallback` | `lib/services/database_engine.dart`, `lib/utils/sql_import_parser.dart`, `lib/utils/sql_export.dart`, `lib/models/sql_models.dart` |
+| `RowExporter`, `runSqlExport`, `SqlFileSink`, `SqlMemorySink`, `SqlExportFormat` (streamed export) | `lib/services/row_exporter.dart` |
 | `CompassIconButton`, `CompassHover`, `CompassProgressBar` (indeterminate or `value: 0–1`) | `lib/widgets/compass_icon_button.dart`, `lib/widgets/compass_hover.dart`, `lib/widgets/compass_progress_bar.dart` |
 | `CompassTheme`, `CompassThemeVariant` / `CompassPalette`, `CompassColors`, `CompassTypography`, `CompassDensity` | `lib/theme/` |
 | `CompassSvg`, `CompassSvgIcons` | `lib/icons/compass_svg_icons.dart` |

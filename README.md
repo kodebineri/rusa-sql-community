@@ -31,7 +31,7 @@ Rusa SQL is free software under the **GPL-3.0** licence.
 ## Contents
 
 - [About Rusa SQL](#about-rusa-sql) — features and platform support
-- [Installing](#installing) — Linux (APT / pacman / DNF), Windows, Android, iOS, macOS, and from source
+- [Installing](#installing) — Linux (APT / pacman / DNF), Windows, macOS, Android, iOS, and from source
 - [Verifying packages](#verifying-packages) — the repository signing key
 - [Documentation](#documentation)
 - [Licence and trademark](#licence-and-trademark)
@@ -102,7 +102,13 @@ Rusa SQL is free software under the **GPL-3.0** licence.
 | Windows 11 (Arm64) | Supported | Portable `.zip` from [releases] |
 | Android 7.0+ | Supported | [Google Play][play] or sideload an APK |
 | iOS | Source builds only | Build with Flutter + Xcode (needs macOS) |
-| macOS | Source builds only | Build with Flutter + Xcode on a Mac (see below) |
+| macOS (Apple Silicon) | Supported | `.dmg` from [releases] |
+| macOS (Intel via Rosetta) | Supported (universal `.dmg`) | `.dmg` from [releases] |
+
+macOS ships two unsigned disk images per release: `..._macos_universal.dmg` (native
+Apple Silicon **and** Intel) and `..._macos_arm64.dmg` (Apple Silicon only, smaller). They
+are ad-hoc signed rather than notarized, so the first launch needs **Control-click → Open**
+(or *System Settings → Privacy & Security → Open Anyway*).
 
 All Linux repositories publish both `x86_64`/`amd64` and `aarch64`/`arm64`
 builds. Every release is also attached to the [releases page][releases] as
@@ -216,8 +222,20 @@ open ios/Runner.xcworkspace   # then pick your signing team and run
 
 ### macOS
 
-Rusa SQL is not yet distributed as a signed `.app` or on the Mac App Store, but the
-macOS platform is part of the source tree. With a Mac running Xcode:
+Download the `.dmg` for your Mac from the [releases page][releases]:
+
+| File | Use it for |
+|---|---|
+| `rusasql_<version>_macos_universal.dmg` | Any Mac — native on Apple Silicon, native on Intel |
+| `rusasql_<version>_macos_arm64.dmg` | Apple Silicon (M1 and later) only; smaller download |
+
+Open the image and drag **Rusa SQL** into *Applications*. The builds are not notarized, so
+macOS blocks the first launch; open the app once with **Control-click → Open**, or allow it
+under *System Settings → Privacy & Security*.
+
+Requires macOS 12 (Monterey) or later.
+
+To build it yourself with a Mac running Xcode:
 
 ```bash
 flutter pub get

@@ -13,6 +13,10 @@ import '../models/sql_models.dart';
 ///
 /// [columns] is the column order, normally the union of every row's keys.
 /// Missing keys are written as `NULL`.
+///
+/// This is the in-memory convenience wrapper. The export dialog uses
+/// [sqlInsertStatement] per row inside a stream, so a large export never builds
+/// the whole string at once (see `lib/services/row_exporter.dart`).
 String buildSqlInsertStatements(
   String table,
   Iterable<String> columns,
@@ -21,28 +25,47 @@ String buildSqlInsertStatements(
 }) {
   final columnList = columns.toList();
   if (columnList.isEmpty || rows.isEmpty) return '';
-  String identifier(String name) => dialect == SqlDialect.sqlServer
-      ? '[${name.replaceAll(']', ']]')}]'
-      : RegExp(r'^[A-Za-z_][A-Za-z0-9_]*$').hasMatch(name)
-          ? name
-          : '"${name.replaceAll('"', '""')}"';
-  String literal(Object? value) {
-    if (value is bool && dialect == SqlDialect.sqlServer) {
-      return value ? '1' : '0';
-    }
-    return _sqlLiteral(value, unicodeStrings: dialect == SqlDialect.sqlServer);
-  }
+  return rows
+      .map((row) => sqlInsertStatement(table, columnList, row, dialect: dialect))
+      .join('\n');
+}
 
-  final names = columnList.map(identifier).join(', ');
-  final target = identifier(table);
-  final buffer = StringBuffer();
-  for (final row in rows) {
-    final values = columnList
-        .map((key) => literal(row.containsKey(key) ? row[key] : null))
-        .join(', ');
-    buffer.writeln('INSERT INTO $target ($names) VALUES ($values);');
+/// One `INSERT INTO … VALUES (…);` statement for a single [row].
+///
+/// Shared by the joined-up [buildSqlInsertStatements] above and the streamed
+/// exporter, so both produce byte-identical output.
+String sqlInsertStatement(
+  String table,
+  List<String> columns,
+  Map<String, dynamic> row, {
+  SqlDialect dialect = SqlDialect.postgres,
+}) {
+  if (columns.isEmpty) return '';
+  final names = columns.map((c) => sqlIdentifier(c, dialect)).join(', ');
+  final target = sqlIdentifier(table, dialect);
+  final values = columns
+      .map((key) => sqlLiteral(row.containsKey(key) ? row[key] : null,
+          dialect: dialect))
+      .join(', ');
+  return 'INSERT INTO $target ($names) VALUES ($values);';
+}
+
+/// Quotes [name] for [dialect] only when it needs quoting.
+String sqlIdentifier(String name, SqlDialect dialect) {
+  if (dialect == SqlDialect.sqlServer) {
+    return '[${name.replaceAll(']', ']]')}]';
   }
-  return buffer.toString().trimRight();
+  return RegExp(r'^[A-Za-z_][A-Za-z0-9_]*$').hasMatch(name)
+      ? name
+      : '"${name.replaceAll('"', '""')}"';
+}
+
+/// Renders [value] as a SQL literal for [dialect].
+String sqlLiteral(Object? value, {SqlDialect dialect = SqlDialect.postgres}) {
+  if (value is bool && dialect == SqlDialect.sqlServer) {
+    return value ? '1' : '0';
+  }
+  return _sqlLiteral(value, unicodeStrings: dialect == SqlDialect.sqlServer);
 }
 
 String _sqlLiteral(Object? value, {bool unicodeStrings = false}) {

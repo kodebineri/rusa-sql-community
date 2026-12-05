@@ -257,8 +257,9 @@ the bullet.
   `android/app/build.gradle.kts`. Verify both are present before building.
 - Bump `version:` in `pubspec.yaml` **and** `AppInfo` in `lib/app_info.dart` together — a test
   asserts they match. The build number after `+` is the Play version code, so it must increase
-  for every upload; for example the next build is `1.0.2+4`. Play rejects a duplicate version
-  code.
+  for every upload. Play rejects a duplicate version code, so never reuse one: check the
+  previous upload in Play Console before bumping. Current version is `1.0.1+5` (the `+`
+  number is what Play enforces; the semantic part is for humans).
 - Build the bundle with `flutter build appbundle --release`, then upload
   `build/app/outputs/bundle/release/app-release.aab`.
 - Confirm the current Play target-API requirement against the Flutter SDK's

@@ -4,9 +4,19 @@
 <dict>
 	<key>com.apple.security.app-sandbox</key>
 	<true/>
+	<!-- Outgoing connections (database servers and the SSH jump host). -->
+	<key>com.apple.security.network.client</key>
+	<true/>
+	<!-- Keep the Flutter tool's incoming-network exception: the debug/profile
+	     build is only reachable by the tooling, which is what makes hot reload
+	     and the Dart VM service work. Do not remove this. -->
+	<key>com.apple.security.network.server</key>
+	<true/>
+	<!-- JIT: required for debug/profile Flutter builds. Not needed in release. -->
 	<key>com.apple.security.cs.allow-jit</key>
 	<true/>
-	<key>com.apple.security.network.server</key>
+	<!-- File import/export: the Open/Save panels driven by file_selector. -->
+	<key>com.apple.security.files.user-selected.read-write</key>
 	<true/>
 </dict>
 </plist>
