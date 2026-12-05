@@ -8,6 +8,8 @@ on:
 
 permissions:
   contents: write
+  # Needed by actions/download-artifact in the publish job.
+  actions: read
 
 jobs:
   build-windows:
@@ -88,7 +90,7 @@ jobs:
         run: flutter build windows --release
 
       - name: Extract Version & Package Windows Release
-        shell: pwsh
+        shell: powershell
         run: |
           $rawTag = "${{ github.ref_type == 'tag' && github.ref_name || '' }}"
           $version = $rawTag -replace '^v', ''
@@ -98,7 +100,7 @@ jobs:
 
           $arch = "${{ matrix.arch }}"
           $releaseDir = "build\windows\$arch\runner\Release"
-          $exe = Join-Path $releaseDir "rusasql.exe"
+          $exe = Join-Path $releaseDir "rusa.exe"
           if (!(Test-Path $exe)) {
             throw "$exe not found - the build did not produce an $arch bundle."
           }
@@ -116,24 +118,130 @@ jobs:
           New-Item -ItemType Directory -Force -Path "dist" | Out-Null
 
           # 1. Zip Portable Release Bundle
-          $zipName = "dist\rusasql_${version}_windows_${arch}.zip"
+          $zipName = "dist\rusa-community_${version}_windows_${arch}.zip"
           Compress-Archive -Path "$releaseDir\*" -DestinationPath $zipName -Force
 
           # Write environment variable for release asset pattern
-          Add-Content -Path $env:GITHUB_ENV -Value "APP_VERSION=$version" -Encoding utf8
+          "APP_VERSION=$version" >> $env:GITHUB_ENV
 
-      # Optional: Create NSIS Installer EXE if nsis is available/configured
-      - name: Build NSIS Installer (Optional)
-        if: matrix.arch == 'x64'
-        shell: powershell
+      - name: Install NSIS
+        shell: pwsh
         run: |
-          if (Get-Command makensis -ErrorAction SilentlyContinue) {
-            # Execute makensis if you have an installer.nsi script in your repo
-            if (Test-Path "windows\installer.nsi") {
-              makensis /DVERSION=$env:APP_VERSION windows\installer.nsi
-              Move-Item -Path "windows\rusasql-setup.exe" -Destination "dist\rusasql_${env:APP_VERSION}_windows_x64_setup.exe"
+          # Prefer an existing makensis (windows-latest ships NSIS), then the
+          # usual install locations, then Chocolatey, then the portable zip.
+          # Whatever we end up with is put on PATH for the next step.
+          function Find-Makensis {
+            $cmd = Get-Command makensis -ErrorAction SilentlyContinue
+            if ($cmd) { return $cmd.Source }
+            foreach ($p in @("${env:ProgramFiles(x86)}\NSIS\makensis.exe", "$env:ProgramFiles\NSIS\makensis.exe")) {
+              if ($p -and (Test-Path $p)) { return $p }
             }
+            return $null
           }
+
+          $makensis = Find-Makensis
+
+          if (-not $makensis) {
+            choco install nsis --no-progress -y
+            $makensis = Find-Makensis
+          }
+
+          if (-not $makensis) {
+            # No Chocolatey (e.g. a minimal Arm64 image): use the portable zip.
+            $zip = Join-Path $env:RUNNER_TEMP "nsis.zip"
+            $dir = Join-Path $env:RUNNER_TEMP "nsis"
+            curl.exe -fsSL --retry 3 -o $zip "https://sourceforge.net/projects/nsis/files/NSIS%203/3.11/nsis-3.11.zip/download"
+            Expand-Archive -Path $zip -DestinationPath $dir -Force
+            $makensis = (Get-ChildItem $dir -Recurse -Filter makensis.exe | Select-Object -First 1).FullName
+          }
+
+          if (-not $makensis -or -not (Test-Path $makensis)) {
+            throw "NSIS (makensis) could not be located or installed."
+          }
+          Write-Host "Using $makensis"
+          Split-Path $makensis | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Build EXE Installer (NSIS)
+        shell: pwsh
+        run: |
+          $arch = "${{ matrix.arch }}"
+          $version = $env:APP_VERSION
+          if ([string]::IsNullOrWhiteSpace($version)) { $version = "0.0.0-dev" }
+
+          # VIProductVersion needs four numeric fields in 0-65535. Tags look like
+          # v1.1.2, so pad the missing part and drop any suffix (1.1.2-1 -> 1.1.2).
+          $parts = [regex]::Matches($version, '\d+') | ForEach-Object { [int]$_.Value }
+          $quad = @(
+            $(if ($parts.Count -gt 0) { $parts[0] } else { 0 }),
+            $(if ($parts.Count -gt 1) { $parts[1] } else { 0 }),
+            $(if ($parts.Count -gt 2) { $parts[2] } else { 0 }),
+            $(if ($parts.Count -gt 3) { $parts[3] } else { 0 })
+          ) -join '.'
+
+          $srcDir = (Resolve-Path "build\windows\$arch\runner\Release").Path
+          $outFile = Join-Path (Resolve-Path "dist").Path "rusa-community_${version}_windows_${arch}_setup.exe"
+
+          makensis `
+            /DAPP_VERSION=$version `
+            /DAPP_VERSION_QUAD=$quad `
+            /DAPP_ARCH=$arch `
+            "/DSRCDIR=$srcDir" `
+            "/DOUTFILE=$outFile" `
+            windows\installer.nsi
+          if ($LASTEXITCODE -ne 0) { throw "makensis failed with exit code $LASTEXITCODE" }
+          if (!(Test-Path $outFile)) { throw "NSIS did not produce $outFile" }
+
+          Get-ChildItem "dist" | Select-Object Name, Length | Format-Table -AutoSize
+
+      # Each matrix leg only stashes its own two assets. Publishing the release
+      # is a separate job so the two legs cannot race to create/publish the same
+      # release, and so a failing leg still leaves the other leg's assets intact.
+      # `success() || failure()` (rather than plain `always()`) still runs after a
+      # failed build step, so a leg that failed late hands over whatever it did
+      # package, but never after a cancelled run.
+      - name: Upload Windows Artifacts (${{ matrix.arch }})
+        if: ${{ success() || failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-${{ matrix.arch }}
+          path: |
+            dist/rusa-community_*_windows_${{ matrix.arch }}.zip
+            dist/rusa-community_*_windows_${{ matrix.arch }}_setup.exe
+          if-no-files-found: warn
+          retention-days: 7
+
+  publish-windows-release:
+    name: Publish Windows Release
+    needs: build-windows
+    # Run even if one architecture failed (a queued/failing Arm64 leg must not
+    # lose the x64 installer), but never after a cancelled workflow.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Download Windows Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: List Release Assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -l dist
+          # The Setup EXEs are the primary download. Fail loudly if no
+          # architecture produced one rather than silently shipping zips only.
+          # (An absent Arm64 artifact must not block the x64 release, so the
+          # globs themselves are allowed to match partially.)
+          shopt -s nullglob
+          setups=(dist/*_setup.exe)
+          if [ ${#setups[@]} -eq 0 ]; then
+            echo "::error::No Windows setup EXE was produced - check the NSIS steps."
+            exit 1
+          fi
+          echo "Publishing ${#setups[@]} setup EXE(s) alongside the portable zips."
 
       - name: Upload Windows Artifacts to GitHub Release
         uses: softprops/action-gh-release@v2
@@ -142,6 +250,14 @@ jobs:
           name: ${{ github.ref_type == 'tag' && github.ref_name || 'Development Build (v0.0.0-dev)' }}
           draft: false
           prerelease: ${{ github.ref_type != 'tag' }}
-          files: dist/*
+          # Both the portable zip and the NSIS installer, for every architecture
+          # that built successfully. Overlapping globs still upload each file
+          # once. `fail_on_unmatched_files` stays false so a missing Arm64 leg
+          # doesn't block the x64 assets; the step above already guarantees at
+          # least one setup EXE is present.
+          files: |
+            dist/rusa-community_*_windows_*.zip
+            dist/rusa-community_*_windows_*_setup.exe
+          fail_on_unmatched_files: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
