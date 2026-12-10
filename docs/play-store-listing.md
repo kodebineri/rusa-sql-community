@@ -1,4 +1,4 @@
-# Google Play listing — Rusa
+# Google Play listing — Rusa SQL
 
 Ready-to-paste store metadata. Character limits are shown next to each field.
 
@@ -21,30 +21,43 @@ distrust overreach) and selling cosmetics — themes are a setting, not a value 
 ## App name (max 30)
 
 ```text
-Rusa: SQL Database Client
+Rusa SQL: Database Client
 ```
 
-25 characters. `Rusa` stays the brand; `SQL Database Client` supplies the category keywords
-without borrowing a server project's trademark. Keep the non-affiliation disclaimer in the
-full description.
+25 characters. `Rusa SQL` is the product name and must match the launcher label
+(`android:label` in `android/app/src/main/AndroidManifest.xml`), the Windows MSIX
+`display_name` and the README title — the store title and the icon caption should not
+disagree. `Database Client` supplies the category keywords without borrowing a server
+project's trademark. Keep the non-affiliation disclaimer in the full description.
+
+The brand already contains `SQL`, so repeating it is legal but redundant:
+
+```text
+Rusa SQL: SQL Database Client
+```
+
+29 characters — still inside the limit, if you want `SQL` twice for search weight.
 
 Runner-up, if you want the server names in the title for search:
 
 ```text
-Rusa: PostgreSQL & MySQL Client
+Rusa SQL: PostgreSQL & MySQL Client
 ```
 
-33 characters — **over the 30 limit**, so it cannot ship as-is. `Rusa: PostgreSQL MySQL Client`
-is 31 and also over. Server names belong in the short and full descriptions, not the title.
+35 characters — **over the 30 limit**, so it cannot ship as-is. `Rusa SQL: MySQL Client`
+(23) fits but names only one server; server names belong in the short and full
+descriptions, not the title.
 
 Fallback if Play review objects:
 
 ```text
-Rusa: Database Client
+Rusa SQL: SQL Client
 ```
 
-21 characters. `Rusa: SQL Client` (16) is a shorter option. Name PostgreSQL, MySQL, MariaDB
-and SQL Server descriptively in the full description only, never in the app title.
+20 characters. The older pre-1.0 form `Rusa: SQL Database Client` (25) is also valid if
+`Rusa SQL` is rejected as a title, but then the store title no longer matches the app
+label. Name PostgreSQL, MySQL, MariaDB and SQL Server descriptively in the full
+description only, never in the app title.
 
 ## Short description (max 80)
 
@@ -73,7 +86,7 @@ pasting — Play measures bytes, not characters.
 ## Full description (max 4000)
 
 ```text
-Rusa is an independent SQL database client for Android, built for developers who need to inspect and fix a database while away from their desk — on a train, in a meeting, or on call.
+Rusa SQL is an independent SQL database client for Android, built for developers who need to inspect and fix a database while away from their desk — on a train, in a meeting, or on call.
 
 Try it immediately: bundled sample tables are included, so you can explore every screen without a server, an account, or a connection string.
 
@@ -129,12 +142,12 @@ PRIVATE BY DESIGN
 • Bundled sample tables contain no personal information
 
 ABOUT
-Rusa is an independent, unofficial client. It is not affiliated with, endorsed by, or sponsored by the PostgreSQL, MySQL/MariaDB or Microsoft SQL Server projects or their trademark owners. Those names are used only to describe the servers Rusa can connect to.
+Rusa SQL is an independent, unofficial client. It is not affiliated with, endorsed by, or sponsored by the PostgreSQL, MySQL/MariaDB or Microsoft SQL Server projects or their trademark owners. Those names are used only to describe the servers Rusa SQL can connect to.
 
-Rusa requires Android 7.0 or later. A PostgreSQL, MySQL, MariaDB, or SQL Server instance is required for live connections; sample tables are included so you can explore without one.
+Rusa SQL requires Android 7.0 or later. A PostgreSQL, MySQL, MariaDB, or SQL Server instance is required for live connections; sample tables are included so you can explore without one.
 ```
 
-Count before pasting (limit 4000 bytes): 3494 bytes / 3416 characters. Comfortable headroom.
+Count before pasting (limit 4000 bytes): 3510 bytes / 3432 characters. Comfortable headroom.
 
 ## What's new (max 500)
 
@@ -159,7 +172,7 @@ bullets before trimming words if you need room.
 
 | Setting | Value |
 |---|---|
-| App name | `Rusa: SQL Database Client` (25 / 30) |
+| App name | `Rusa SQL: Database Client` (25 / 30) |
 | Short description | `SQL client for PostgreSQL, MySQL, MariaDB & SQL Server — on the go.` (70 / 80) |
 | Category | **Productivity** (the live listing's category; Tools is the alternative) |
 | Tags | Developer tools, Database, Productivity |
@@ -253,8 +266,8 @@ Notes for capturing them:
 - **Show shot 4's validation error deliberately.** A well-handled mistake is more
   convincing than eight perfect screens — it proves the app was actually used.
 - **No vendor logos.** The non-affiliation disclaimer and the AGENTS branding rule both
-  forbid it. The dialect marks in the connection dialog are the right level; keep Rusa the
-  dominant mark.
+  forbid it. The dialect marks in the connection dialog are the right level; keep the
+  Rusa SQL mark dominant.
 - **Use `rainForestNight`** (the default dark theme) for the majority, and one light-theme
   shot only if you want to show range. A dark UI photographs well against Play's white
   background and matches how developers actually run their tools.
@@ -303,6 +316,6 @@ the bullet.
   phone/tablet layouts) before promoting it to production.
 - Verify the package name stays `com.kodebineri.rusasql`; it cannot change after the first
   upload.
-- Keep Rusa the prominent mark in the icon and feature graphic. Do not use any server
+- Keep Rusa SQL the prominent mark in the icon and feature graphic. Do not use any server
   project's logo or imply endorsement. PostgreSQL, MySQL/MariaDB and SQL Server appear
   descriptively only, in the full description and Data safety answers.
