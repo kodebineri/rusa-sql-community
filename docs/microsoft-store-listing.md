@@ -246,6 +246,48 @@ The app writes only to its per-user AppData package location; no machine-wide ch
 admin rights are needed. Uninstall is handled by the Store.
 ```
 
+## Restricted capability approval (`runFullTrust`)
+
+Uploading the `.msix` reports **"Package acceptance validation warning: The following restricted
+capabilities require approval before you can use them in your app: runFullTrust."** That is
+expected, not a defect in the package.
+
+`dart run msix:create` injects it unconditionally — `_getCapabilities()` in the `msix` package's
+`appx_manifest.dart` does `capabilities.add('runFullTrust')` — because the manifest entry point it
+writes is `EntryPoint="Windows.FullTrustApplication"`. A full-trust (`mediumIL`) app **needs** the
+capability, and removing the element makes the package uninstallable, so there is nothing to fix
+in `msix_config`. Sideloading needs no approval; only the Store submission does.
+
+Partner Center detects the capability when the package is uploaded and adds a **Restricted
+capabilities** box to the **Submission options** page (see [Manage submission options for MSIX
+app](https://learn.microsoft.com/windows/apps/publish/publish-your-app/manage-submission-options)).
+Paste this there:
+
+```text
+runFullTrust (required).
+
+Rusa SQL is a packaged Win32 desktop application built with Flutter. Its manifest entry point is
+Windows.FullTrustApplication, so the package launches the app in the desktop process instead of an
+AppContainer, and Windows requires the runFullTrust restricted capability for that entry point. The
+package cannot be installed without it.
+
+The app is a database client. It opens outbound connections only to the PostgreSQL, MySQL/MariaDB
+or SQL Server address, or the SSH jump host, that the user enters in the Connect dialog. Saved
+connections live in per-user AppData (credentials in Windows secure storage). The app writes only
+to its own package data folder. It requests no admin elevation, installs no drivers, shell
+extensions, services or startup tasks, and runs nothing in the background.
+
+No other restricted capability is declared.
+```
+
+Approval is reviewed with certification and typically adds ~5 business days (longer over
+holidays). It is granted per capability, so later updates that declare nothing new do not repeat
+it. If the timing matters, the account team can pre-approve before submitting.
+
+`capabilities: internetClient` in `msix_config` is a general-use capability and needs no approval;
+on a full-trust app it is a declaration of intent (used for the Store's capability list) rather
+than a gate.
+
 ## Store settings
 
 | Setting | Value | Note |
@@ -348,6 +390,8 @@ Rules for the frames:
 - **Capture at least one desktop screenshot at 1366 × 768 or larger**, PNG.
 - **Paste the notes for certification** verbatim; they close the "no server configured"
   objection before a tester opens a ticket.
+- **Fill the Restricted capabilities box** on **Submission options** with the `runFullTrust`
+  justification (the build injects the capability; the upload warning is expected).
 - **Keep `PRIVACY.md`** reachable at the listed URL and identical to the bundled asset.
 - **Publish updates** by uploading a new `.msix` with a higher `msix_version` (the fourth field
   stays `0`). Never overwrite a package already submitted.
