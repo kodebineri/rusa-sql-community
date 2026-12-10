@@ -110,9 +110,13 @@ jobs:
 
       - name: Create .deb Package
         run: |
+          # A `v1.2.3` tag names the release. `latest` is never built here:
+          # it only triggers publish-latest-release.yml, and treating it as a
+          # version would publish a real package over the copy tag.
           RAW_TAG="${GITHUB_REF_NAME}"
           VERSION="${RAW_TAG#v}"
-          if [ "${{ github.ref_type }}" != "tag" ] || [ -z "$VERSION" ]; then
+          if [ "${{ github.ref_type }}" != "tag" ] || [ -z "$VERSION" ] \
+             || [ "$VERSION" = "latest" ]; then
             VERSION="0.0.0-dev"
           fi
 
@@ -220,9 +224,11 @@ jobs:
 
       - name: Create Native Arch Linux Package (.pkg.tar.zst)
         run: |
+          # `latest` is not built here (see the deb step above).
           RAW_TAG="${GITHUB_REF_NAME}"
           RAW_VERSION="${RAW_TAG#v}"
-          if [ "${{ github.ref_type }}" != "tag" ] || [ -z "$RAW_VERSION" ]; then
+          if [ "${{ github.ref_type }}" != "tag" ] || [ -z "$RAW_VERSION" ] \
+             || [ "$RAW_VERSION" = "latest" ]; then
             RAW_VERSION="0.0.0"
           fi
           PKG_VERSION="${RAW_VERSION%%-*}"
@@ -362,9 +368,11 @@ jobs:
             # NOT present. Derive the version from workflow expressions (expanded
             # by the runner before the container starts) or the tag is lost and
             # every package becomes 0.0.0-1.
+            # `latest` is not built here (see the deb step above).
             RAW_TAG="${{ github.ref_name }}"
             RAW_VERSION="${RAW_TAG#v}"
-            if [ "${{ github.ref_type }}" != "tag" ] || [ -z "$RAW_VERSION" ]; then
+            if [ "${{ github.ref_type }}" != "tag" ] || [ -z "$RAW_VERSION" ] \
+               || [ "$RAW_VERSION" = "latest" ]; then
               RAW_VERSION="0.0.0-dev"
             fi
             RPM_VERSION="${RAW_VERSION%%-*}"

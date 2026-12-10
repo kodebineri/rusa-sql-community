@@ -115,6 +115,22 @@ builds. Every release is also attached to the [releases page][releases] as
 plain `.deb`, `.pkg.tar.zst`, and `.rpm` files if you prefer one-off
 downloads.
 
+### Stable download links
+
+Every versioned release is mirrored to a rolling `latest` release with the
+version segment replaced by `latest`, so a download URL can stay fixed:
+
+```text
+.../releases/download/latest/rusasql_latest_windows_x64_setup.exe
+.../releases/download/latest/rusasql_latest_macos_universal.dmg
+.../releases/download/latest/rusasql_latest_amd64.deb
+```
+
+The files are **byte-identical copies** of the newest versioned release — nothing
+is rebuilt — so signatures and checksums still match. The versioned release
+remains the canonical one: GitHub's "Latest" badge and the `releases/latest`
+link below both keep pointing at it.
+
 [releases]: https://github.com/kodebineri/rusa-sql-community/releases/latest
 [play]: https://play.google.com/store/apps/details?id=com.kodebineri.rusasql
 

@@ -86,15 +86,24 @@ jobs:
       - name: Install Pub Dependencies
         run: flutter pub get
 
+      # Regenerates the multi-resolution launcher + installer icons from
+      # assets/icon/icon.png, so a stale committed .ico can never reach a
+      # release (a single 256px frame renders as mush at 16/32px).
+      - name: Generate Installer Icons
+        run: dart run tool/generate_installer_icon.dart
+
       - name: Build Flutter Windows Release (${{ matrix.arch }})
         run: flutter build windows --release
 
       - name: Extract Version & Package Windows Release
         shell: powershell
         run: |
+          # A `v1.0.1` tag names the release. `latest` is never built here: it
+          # only triggers publish-latest-release.yml, and treating it as a version
+          # would publish a real build over the copy tag.
           $rawTag = "${{ github.ref_type == 'tag' && github.ref_name || '' }}"
           $version = $rawTag -replace '^v', ''
-          if ([string]::IsNullOrWhiteSpace($version)) {
+          if ([string]::IsNullOrWhiteSpace($version) -or $version -eq 'latest') {
             $version = "0.0.0-dev"
           }
 
@@ -181,6 +190,7 @@ jobs:
           ) -join '.'
 
           $srcDir = (Resolve-Path "build\windows\$arch\runner\Release").Path
+          $resDir = (Resolve-Path "windows\runner\resources").Path
           $outFile = Join-Path (Resolve-Path "dist").Path "rusasql_${version}_windows_${arch}_setup.exe"
 
           makensis `
@@ -188,6 +198,7 @@ jobs:
             /DAPP_VERSION_QUAD=$quad `
             /DAPP_ARCH=$arch `
             "/DSRCDIR=$srcDir" `
+            "/DRES_DIR=$resDir" `
             "/DOUTFILE=$outFile" `
             windows\installer.nsi
           if ($LASTEXITCODE -ne 0) { throw "makensis failed with exit code $LASTEXITCODE" }

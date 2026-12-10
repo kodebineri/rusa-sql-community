@@ -204,16 +204,42 @@ No account or login is required.
 Order matters: shots 1–2 must kill the "is this a toy?" doubt. Shot 1 is a **populated query
 result, not the connect screen** — a connection form reads as a login wall in a thumbnail.
 
-| # | Caption | Screen to capture |
+Each row below gives the caption **and** how to reach that screen with the bundled sample
+data, so the shots can be reproduced exactly rather than improvised.
+
+| # | Caption | Screen to capture | How to get there |
+|---|---|---|---|
+| 1 | A real SQL client in your pocket | Query tab, mid-result, populated grid | **SQL** in the header → paste `SELECT title, author, published_year, rating FROM books WHERE rating >= 4.5 ORDER BY rating DESC` → **Run**. Returns **15 rows** |
+| 2 | No server? Explore instantly | Sample data open, rows as a table, sidebar visible | Connection dialog → **Bundled sample data** → `library` → `public` → `books` |
+| 3 | Write SQL, see results | Editor plus paged result grid with execution time | Same as #1, but frame the editor **and** the result header so the row count and `Time:` readout are legible |
+| 4 | Edit rows like a form | Insert Row with a green check and a red one | Any table → **Insert Row** → type `2026` in `published_year` (green), then `nineteen` (red + `"published_year" expects a whole number.`) |
+| 5 | Know your schema | Structure tab, or Structure + Indexes | `books` → **Structure**. Indexes is the stronger proof; a composite of both reads best |
+| 6 | Import & export anything | Export modal, JSON / CSV / SQL cards | Any table → **Export** |
+| 7 | PostgreSQL, MySQL, SQL Server | Connection dialog with the three dialect chips | **Connect** (or the header connection pill) |
+| 8 | Private by design | Short trust card: no account, no ads, no telemetry, encrypted profiles | Designed graphic, not a screenshot |
+
+### Verified screenshot queries
+
+The sample engine is a **mirror, not a real SQL server**: `executeSql` parses only
+single-table `SELECT … [WHERE] [ORDER BY] [LIMIT] [OFFSET]` and `SHOW`. **A `JOIN` returns
+`Only SELECT and SHOW statements are available in sample data.`** — so do not put a join on
+screen; it renders as an error banner. (A live server does run joins, but the store
+screenshots are captured against sample data.)
+
+These four were run against `SampleSqlEngine` and confirmed to return rows:
+
+| Query | Database | Rows |
 |---|---|---|
-| 1 | A real SQL client in your pocket | Query tab, mid-result: a real `SELECT … JOIN … ORDER BY` with a populated grid |
-| 2 | No server? Explore instantly | Bundled sample data open, rows as a table, sidebar visible |
-| 3 | Write SQL, see results | Editor plus paged result grid with execution time |
-| 4 | Edit rows like a form | Insert Row with fields; one green check, one red with `"published_year" expects a whole number.` |
-| 5 | Know your schema | Structure tab plus Indexes (or a composite of both) |
-| 6 | Import & export anything | Export modal with the JSON / CSV / SQL cards |
-| 7 | PostgreSQL, MySQL, SQL Server | Connection dialog showing the three dialect chips |
-| 8 | Private by design | Short trust card: no account, no ads, no telemetry, encrypted profiles |
+| `SELECT title, author, published_year, rating FROM books WHERE rating >= 4.5 ORDER BY rating DESC` | `library` | 15 |
+| `SELECT title, author, published_year FROM books ORDER BY published_year DESC` | `library` | 50 |
+| `SELECT username, followers_count, created_at FROM users ORDER BY followers_count DESC` | `social_networks` | 50 |
+| `SELECT content, likes_count FROM posts ORDER BY likes_count DESC` | `social_networks` | 50 |
+
+`SHOW tables` also works (3 rows) if you want a schema-ish shot with real output.
+
+Re-verify after changing the seed data by running
+`flutter test test/sample_screenshot_queries_test.dart` — it asserts these exact statements
+return rows and that a join is still rejected.
 
 Notes for capturing them:
 
@@ -222,13 +248,16 @@ Notes for capturing them:
   3–6 words.
 - **Zoom into the panel** rather than showing the whole chrome; a dense desktop layout
   photographed on a phone reads as a grey wall.
-- **Use the real sample data.** The library tables contain plausible titles and authors;
-  never lorem ipsum.
+- **Use the real sample data.** The library tables contain plausible titles and authors
+  ("The Silent Horizon", "Elena Rostova"); never lorem ipsum.
 - **Show shot 4's validation error deliberately.** A well-handled mistake is more
   convincing than eight perfect screens — it proves the app was actually used.
 - **No vendor logos.** The non-affiliation disclaimer and the AGENTS branding rule both
   forbid it. The dialect marks in the connection dialog are the right level; keep Rusa the
   dominant mark.
+- **Use `rainForestNight`** (the default dark theme) for the majority, and one light-theme
+  shot only if you want to show range. A dark UI photographs well against Play's white
+  background and matches how developers actually run their tools.
 
 ## Claims to keep honest
 

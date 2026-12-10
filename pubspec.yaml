@@ -30,6 +30,50 @@ dev_dependencies:
   # Generates the Android / iOS / Windows launcher icons from
   # `assets/icon/icon.png` (run: `dart run flutter_launcher_icons`).
   flutter_launcher_icons: ^0.14.1
+  # Packs the Flutter Windows release bundle as MSIX for the Microsoft Store.
+  # Required because Store policy 10.2.9 demands a CA-chained signature for the
+  # EXE/MSI route; Store-submitted MSIX is signed by Microsoft instead.
+  msix: ^3.18.0
+  # Converts assets/icon/icon.png into the multi-size Windows + installer icons
+  # (tool/generate_installer_icon.dart). Pure Dart so CI needs no Python.
+  image: ^4.13.1
+
+# Microsoft Store packaging (`dart run msix:create --store`).
+#
+# Three different fields all get called "publisher". They are NOT interchangeable:
+#
+#   1. `publisher` (manifest Identity@Publisher, looks like `CN=<GUID>`)
+#      Assigned by Partner Center. Must match byte-for-byte. It is NOT your
+#      company name and NOT something you choose.
+#   2. `publisher_display_name` (manifest Properties/PublisherDisplayName)
+#      The human-readable name shown to customers, from
+#      Partner Center > Account settings > Organization profile > Legal info.
+#      Case- and space-sensitive here too.
+#   3. `display_name` (manifest Properties/DisplayName)
+#      Must be one of the *names reserved* for the product, or certification
+#      fails with "uses a display name that you have not reserved".
+#
+# The workflow passes these in from repository variables so they can be rotated
+# without editing the file. The values below are placeholders: replace them with
+# the ones from Partner Center > Product > Product identity.
+msix_config:
+  display_name: Rusa SQL
+  publisher_display_name: Kodebineri Software
+  # TODO: Product > Product identity > Package/Identity/Name
+  # e.g. 12345PTKodebineriAlgoritmaInovasi.RusaSQL
+  identity_name: KodebineriSoftware.RusaSQL
+  # TODO: Product identity > Package/Identity/Publisher
+  publisher: CN=00000000-0000-0000-0000-000000000000
+  # Derived from pubspec `version:` by the workflow (1.0.1 -> 1.0.1.0); the
+  # fourth field is the Store revision and must stay 0 for new submissions.
+  msix_version: 1.0.1.0
+  logo_path: assets/icon/icon.png
+  # Database + SSH sockets (PostgreSQL/MySQL/SQL Server and jump hosts).
+  capabilities: internetClient
+  # Store packages are signed by Microsoft; no local certificate needed.
+  store: true
+  output_name: rusasql
+  output_path: dist
 
 # Launcher icon source of truth. Re-run `dart run flutter_launcher_icons`
 # after replacing `assets/icon/icon.png` (1024x1024, no alpha).

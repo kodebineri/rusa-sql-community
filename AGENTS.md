@@ -138,11 +138,32 @@ for the new models, engine and widget callbacks; read it before touching data or
 - **Releases:** pushing a `v*` tag triggers `.github/workflows/build-linux-packages.yml`.
   It builds Debian, Arch and Fedora packages for amd64/arm64 (native arm runners), then
   publishes one GitHub Pages site with `apt/`, `arch/` and `rpm/` subdirectories plus one
-  GitHub release. **No CI runs analyze or tests.** Windows is one workflow,
-  `.github/workflows/build-windows.yml`, with an x64 + Arm64 matrix: the Arm64 leg runs on
-  the native `windows-11-arm` runner (public repos only) and clones the SDK from git
-  because Flutter ships no Windows Arm64 SDK archive yet; each leg asserts the built
-  `rusasql.exe` PE machine field (`0x8664` / `0xAA64`) before packaging.
+  GitHub release. **No CI runs analyze or tests.** Windows is two workflows, each with an
+  x64 + Arm64 matrix: the Arm64 leg runs on the native `windows-11-arm` runner (public repos
+  only) and clones the SDK from git because Flutter ships no Windows Arm64 SDK archive yet;
+  each leg asserts the built `rusasql.exe` PE machine field (`0x8664` / `0xAA64`) before
+  packaging.
+  - `build-windows.yml` → portable `.zip` + NSIS setup EXE (`windows/installer.nsi`).
+  - `build-windows-msix.yml` → `.msix` for the Microsoft Store. MSIX (not the NSIS EXE) is
+    the Store route because policy 10.2.9 requires a CA-chained signature on every PE file;
+    Store-submitted MSIX is signed by Microsoft. Identity comes from repository **variables**
+    (`MSIX_IDENTITY_NAME`, `MSIX_PUBLISHER`, `MSIX_PUBLISHER_DISPLAY`, `MSIX_DISPLAY_NAME`) —
+    see the `msix_config:` block in `pubspec.yaml` plus its "three publishers" note.
+  Both workflows run `dart run tool/generate_installer_icon.dart` before building, so a stale
+  committed `.ico` cannot reach a release. That tool is the single source of the icon
+  pipeline: `app_icon.ico` (launcher/EXE) is the deer at 9 sizes; `installer.ico` /
+  `uninstaller.ico` use `assets/icon/setup.png` at ≥48 px and fall back to the deer below
+  that, because the "INSTALL" lettering in the setup art is unreadable at 16–32 px. It is
+  pure Dart (`package:image`) so a stock Windows runner needs no Python.
+  **The `latest` release is a copy, never a build.** `.github/workflows/publish-latest-release.yml`
+  (via `tool/publish_latest_release.py`) downloads the newest versioned release's assets,
+  renames the version segment to `latest` (`rusasql_1.0.1_windows_x64.zip` →
+  `rusasql_latest_windows_x64.zip`), and recreates the `latest` release. It runs after any of
+  the four build workflows completes, on a `latest` tag push, or manually. Bytes are never
+  modified, so signatures stay valid; `make_latest: false` keeps GitHub's "Latest" badge (and
+  the README's `releases/latest` link) on the versioned release. All four build workflows
+  trigger on `v*` only, and each version derivation treats a tag literally named `latest` as
+  the dev build, so pushing `latest` can never trigger a real build over the copy.
   **Pages must be enabled with Source: GitHub Actions** (not "Deploy from a branch"), or
   `deploy-pages@v4` fails and the README's `KEY.gpg` / `apt/` / `arch/` / `rpm/` URLs 404.
   `KEY.gpg` is *generated* by the job (`gpg --armor --export`), not uploaded — so the
@@ -201,6 +222,7 @@ in the repo — Flutter tooling only.
 | `docs/ui.md` | touch any widget: modals, table views, header/sidebar/query bar/tab bar/Query tab, icons, or theme (`lib/widgets/*`, `lib/theme/*`, `lib/icons/*`) |
 | `docs/testing.md` | write or fix tests in `test/` |
 | `docs/play-store-listing.md` | prepare Google Play metadata, screenshots, data-safety answers, or a release checklist |
+| `docs/microsoft-store-listing.md` | prepare Microsoft Store metadata (description, features, keywords), desktop screenshots, MSIX certification notes, or the Windows Store release checklist |
 | `docs/performance-benchmarks.md` | refresh/cite Windows startup, memory and binary-size numbers (one-off local measurements, 2026-11-12) |
 
 ## Hard invariants (do not break)

@@ -1,0 +1,294 @@
+name: Build Windows MSIX (Microsoft Store)
+
+# Produces the Microsoft Store package: `dist/rusasql_<version>_windows_<arch>.msix`.
+#
+# Why MSIX rather than the NSIS installer for the Store: Store policy 10.2.9
+# requires every submitted EXE/MSI *and all of its PE files* to be signed with a
+# CA-chained certificate, which means a paid certificate plus per-DLL signing.
+# MSIX packages submitted to the Store are signed by Microsoft ("You don't need
+# to provide your own code signing certificate for Store distribution").
+#
+# The NSIS installer and portable zip keep being built by build-windows.yml for
+# direct/GitHub downloads. This workflow adds the Store artifact alongside them.
+#
+# Package identity comes from Partner Center and is passed in as repository
+# variables so it can be rotated without editing this file:
+#   MSIX_IDENTITY_NAME     Product > Product identity > Package/Identity/Name
+#   MSIX_PUBLISHER         Product > Product identity > Package/Identity/Publisher
+#   MSIX_PUBLISHER_DISPLAY Product > Product identity > Properties/PublisherDisplayName
+#   MSIX_DISPLAY_NAME      A name reserved for the product (Properties/DisplayName)
+#
+# Set them under Settings > Secrets and variables > Actions > Variables. They are
+# not secrets (they appear in every submitted manifest), but they must match
+# Partner Center byte-for-byte or the package will fail to register/review.
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  build-msix:
+    name: MSIX ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # x64 uses the prebuilt SDK. Arm64 clones the SDK from git so
+          # update_dart_sdk fetches the native Arm64 Dart SDK, exactly as the
+          # NSIS workflow does; otherwise the emulated x64 toolchain emits an
+          # x64 bundle that this MSIX would then mislabel.
+          - runner: windows-latest
+            arch: x64
+            host_arch: x64
+          - runner: windows-11-arm
+            arch: arm64
+            host_arch: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      FLUTTER_HOME: C:\flutter
+      FLUTTER_HOST_ARCH: ${{ matrix.host_arch }}
+
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Enable Developer Mode (plugin symlinks)
+        shell: pwsh
+        run: |
+          reg add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock" /t REG_DWORD /f /v AllowDevelopmentWithoutDevLicense /d 1
+
+      - name: Setup Flutter Engine (prebuilt x64)
+        if: matrix.arch == 'x64'
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Setup Flutter Engine (native Arm64 from git)
+        if: matrix.arch == 'arm64'
+        shell: pwsh
+        run: |
+          git clone --depth 1 --branch stable https://github.com/flutter/flutter.git "$env:FLUTTER_HOME"
+          "$env:FLUTTER_HOME\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          $env:PATH = "$env:FLUTTER_HOME\bin;$env:PATH"
+          flutter --version
+
+          $dartVersion = (& "$env:FLUTTER_HOME\bin\cache\dart-sdk\bin\dart.exe" --version 2>&1 | Out-String).Trim()
+          Write-Host $dartVersion
+          if ($dartVersion -notmatch 'windows_arm64') {
+            throw "Flutter is using a non-Arm64 Dart SDK ($dartVersion); the build would target x64."
+          }
+
+      - name: Enable Windows Desktop Build
+        run: flutter config --enable-windows-desktop
+
+      - name: Install Pub Dependencies
+        run: flutter pub get
+
+      # The MSIX logo and the installer icons both come from the 1024px master.
+      - name: Generate Installer Icons
+        run: dart run tool/generate_installer_icon.dart
+
+      - name: Derive Version
+        id: version
+        shell: pwsh
+        run: |
+          # A `v1.0.1` tag names the release. `latest` is never built here: it
+          # only triggers publish-latest-release.yml, and treating it as a version
+          # would publish a real build over the copy tag.
+          $rawTag = "${{ github.ref_type == 'tag' && github.ref_name || '' }}"
+          $version = $rawTag -replace '^v', ''
+          if ([string]::IsNullOrWhiteSpace($version) -or $version -eq 'latest') {
+            $version = '0.0.0-dev'
+          }
+
+          # MSIX versions are four numeric fields; the fourth is the Store
+          # revision and must be 0 for a new submission, so 1.0.1 -> 1.0.1.0.
+          # Strip any suffix first (1.0.1-2 -> 1.0.1).
+          $parts = [regex]::Matches($version, '\d+') | ForEach-Object { [int]$_.Value }
+          $msixVersion = '{0}.{1}.{2}.0' -f `
+            $(if ($parts.Count -gt 0) { $parts[0] } else { 0 }), `
+            $(if ($parts.Count -gt 1) { $parts[1] } else { 0 }), `
+            $(if ($parts.Count -gt 2) { $parts[2] } else { 0 })
+
+          "APP_VERSION=$version" >> $env:GITHUB_ENV
+          "MSIX_VERSION=$msixVersion" >> $env:GITHUB_ENV
+          Write-Host "version=$version msixVersion=$msixVersion"
+
+      - name: Build Flutter Windows Release (${{ matrix.arch }})
+        run: flutter build windows --release
+
+      # `flutter build windows` must run first: `msix:create` resolves its source
+      # folder before its own build step, so the packer is told not to build
+      # (`--build-windows false`) and just consumes the bundle this step produced.
+      - name: Build MSIX
+        shell: pwsh
+        env:
+          # Repository variables; `env` indirection keeps them out of the command
+          # line so a missing value is obvious in the log.
+          MSIX_DISPLAY_NAME: ${{ vars.MSIX_DISPLAY_NAME }}
+          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
+          MSIX_PUBLISHER_DISPLAY: ${{ vars.MSIX_PUBLISHER_DISPLAY }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:MSIX_IDENTITY_NAME) -or
+              [string]::IsNullOrWhiteSpace($env:MSIX_PUBLISHER)) {
+            throw "MSIX_IDENTITY_NAME and MSIX_PUBLISHER must be set as repository variables (Settings > Secrets and variables > Actions > Variables). They come from Partner Center > Product identity."
+          }
+
+          # display_name lands in Package/Properties/DisplayName, which the Store
+          # validates against your reserved names. Fall back to the pubspec
+          # value when the variable is not set.
+          $displayName = $env:MSIX_DISPLAY_NAME
+          if ([string]::IsNullOrWhiteSpace($displayName)) { $displayName = 'Rusa SQL' }
+
+          # Locate the bundle `flutter build windows` just produced. Depending on
+          # the SDK version it lands either in `runner\Release` or an arch
+          # subfolder, so accept both. The binary is `rusasql.exe`
+          # (BINARY_NAME in windows/CMakeLists.txt) — not `rusa.exe`.
+          $candidates = @(
+            "build\windows\${{ matrix.arch }}\runner\Release",
+            "build\windows\runner\Release"
+          )
+          $folder = $candidates | Where-Object { Test-Path "$_\rusasql.exe" } | Select-Object -First 1
+          if (-not $folder) {
+            throw "No ${{ matrix.arch }} bundle found in: $($candidates -join ', ')"
+          }
+          Write-Host "MSIX source bundle: $folder"
+
+          # `msix` resolves its source folder twice, in this order:
+          #   validateConfigValues      -> build\windows\$arch\runner\Release
+          #   validateWindowsBuildFiles -> build\windows\$arch\$arch\runner\Release
+          # because it appends `architecture` to the path it just resolved.
+          # Without the second level present it exits with "cannot find arm64
+          # build folder at: ...\arm64\arm64" before the packer runs.
+          #
+          # Staging it also stops the tool from running its own
+          # `flutter build windows`, which would rebuild the whole app a second
+          # time and needs the matching SDK on the host.
+          if ("${{ matrix.arch }}" -eq 'arm64') {
+            New-Item -ItemType Directory -Force -Path "build\windows\arm64\arm64" | Out-Null
+            Copy-Item $folder "build\windows\arm64\arm64\runner\Release" -Recurse -Force
+            if (!(Test-Path "build\windows\arm64\arm64\runner\Release\rusasql.exe")) {
+              throw "Failed to stage the arm64 bundle under build\windows\arm64\arm64\runner\Release."
+            }
+          }
+
+          # Command-line values override the placeholders in pubspec.yaml.
+          dart run msix:create `
+            --store `
+            --build-windows false `
+            --architecture "${{ matrix.arch }}" `
+            --display-name "$displayName" `
+            --identity-name "$env:MSIX_IDENTITY_NAME" `
+            --publisher "$env:MSIX_PUBLISHER" `
+            --publisher-display-name "$env:MSIX_PUBLISHER_DISPLAY" `
+            --version "$env:MSIX_VERSION" `
+            --output-name "rusasql_${env:APP_VERSION}_windows_${{ matrix.arch }}"
+          if ($LASTEXITCODE -ne 0) { throw "msix:create failed with exit code $LASTEXITCODE" }
+
+      - name: Verify Package
+        shell: pwsh
+        env:
+          MSIX_DISPLAY_NAME: ${{ vars.MSIX_DISPLAY_NAME }}
+          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
+        run: |
+          $msix = "dist\rusasql_${env:APP_VERSION}_windows_${{ matrix.arch }}.msix"
+          if (!(Test-Path $msix)) { throw "$msix was not produced." }
+
+          $displayName = $env:MSIX_DISPLAY_NAME
+          if ([string]::IsNullOrWhiteSpace($displayName)) { $displayName = 'Rusa SQL' }
+
+          # Guard against shipping the wrong architecture under this name, and
+          # catch a manifest whose identity drifted from Partner Center.
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path $msix).Path)
+          try {
+            $manifestEntry = $zip.Entries | Where-Object { $_.FullName -eq 'AppxManifest.xml' }
+            if (-not $manifestEntry) { throw "AppxManifest.xml is missing from $msix" }
+            $reader = New-Object IO.StreamReader($manifestEntry.Open())
+            try { $manifest = $reader.ReadToEnd() } finally { $reader.Dispose() }
+          } finally {
+            $zip.Dispose()
+          }
+
+          if ($manifest -notmatch 'ProcessorArchitecture="' + "${{ matrix.arch }}" + '"') {
+            throw "Manifest does not declare ProcessorArchitecture=${{ matrix.arch }}."
+          }
+          if ($manifest -match 'CN=00000000-0000-0000-0000-000000000000') {
+            throw "Manifest still carries the placeholder publisher; set MSIX_PUBLISHER to the Partner Center value."
+          }
+          if ($manifest -notmatch [regex]::Escape($env:MSIX_IDENTITY_NAME)) {
+            throw "Manifest Identity does not match MSIX_IDENTITY_NAME ($env:MSIX_IDENTITY_NAME)."
+          }
+
+          # Package/Properties/DisplayName must be a name reserved in Partner
+          # Center, or certification fails with "uses a display name that you
+          # have not reserved". Fail the build here instead of at review.
+          $expectedDisplay = [regex]::Escape("<DisplayName>$displayName</DisplayName>")
+          if ($manifest -notmatch $expectedDisplay) {
+            throw "Package/Properties/DisplayName is not '$displayName'. Use a name actually reserved in Partner Center."
+          }
+
+          $size = (Get-Item $msix).Length
+          Write-Host ("Verified {0} ({1:N1} MB, {2}, display name '{3}')" -f `
+            $msix, ($size / 1MB), "${{ matrix.arch }}", $displayName)
+
+      - name: Upload MSIX Artifact (${{ matrix.arch }})
+        if: ${{ success() || failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: msix-${{ matrix.arch }}
+          path: dist/rusasql_*_windows_${{ matrix.arch }}.msix
+          if-no-files-found: warn
+          retention-days: 7
+
+  publish-msix-release:
+    name: Publish MSIX to GitHub Release
+    needs: build-msix
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Download MSIX Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: List Release Assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -l dist
+          shopt -s nullglob
+          msix=(dist/*.msix)
+          if [ ${#msix[@]} -eq 0 ]; then
+            echo "::error::No MSIX was produced - check the build step."
+            exit 1
+          fi
+          echo "Publishing ${#msix[@]} MSIX package(s)."
+
+      - name: Upload MSIX to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.0.0-dev' }}
+          name: ${{ github.ref_type == 'tag' && github.ref_name || 'Development Build (v0.0.0-dev)' }}
+          draft: false
+          prerelease: ${{ github.ref_type != 'tag' }}
+          # The MSIX is a Store submission artifact; it is published alongside
+          # (not instead of) the portable zip and NSIS installer from
+          # build-windows.yml.
+          files: |
+            dist/rusasql_*_windows_*.msix
+          fail_on_unmatched_files: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

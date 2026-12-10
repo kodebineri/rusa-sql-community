@@ -155,9 +155,12 @@ jobs:
         run: |
           set -euo pipefail
 
+          # A `v1.0.1` tag names the release. `latest` is never built here: it
+          # only triggers publish-latest-release.yml.
           RAW_TAG="${GITHUB_REF_NAME}"
           VERSION="${RAW_TAG#v}"
-          if [ "$GITHUB_REF_TYPE" != 'tag' ] || [ -z "$VERSION" ]; then
+          if [ "$GITHUB_REF_TYPE" != 'tag' ] || [ -z "$VERSION" ] \
+             || [ "$VERSION" = 'latest' ]; then
             VERSION='0.0.0-dev'
           fi
 
