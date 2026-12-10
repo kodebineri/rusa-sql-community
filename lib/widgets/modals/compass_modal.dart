@@ -214,11 +214,16 @@ class CompassFieldLabel extends StatelessWidget {
           ),
           if (hint != null) ...[
             const SizedBox(width: 8.0),
-            Text(
-              hint!,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: CompassTypography.caption(color: theme.textMuted),
+            // The hint has to be able to shrink: as a plain Row child it got an
+            // unbounded width, so a long hint (or a large OS text scale) pushed
+            // the row past its edge instead of ellipsizing.
+            Flexible(
+              child: Text(
+                hint!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: CompassTypography.caption(color: theme.textMuted),
+              ),
             ),
           ],
         ],
@@ -436,11 +441,16 @@ class CompassSecondaryButton extends StatelessWidget {
   final String? iconSvg;
   final VoidCallback? onTap;
 
+  /// Stretches the button across its parent and centres the label. Used by the
+  /// phone action grid, where two buttons share one row and must line up.
+  final bool fullWidth;
+
   const CompassSecondaryButton({
     super.key,
     required this.label,
     this.iconSvg,
     required this.onTap,
+    this.fullWidth = false,
   });
 
   @override
@@ -464,7 +474,8 @@ class CompassSecondaryButton extends StatelessWidget {
             ),
           ),
           child: Row(
-            mainAxisSize: MainAxisSize.min,
+            mainAxisSize: fullWidth ? MainAxisSize.max : MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
               if (iconSvg != null) ...[
                 CompassSvg(

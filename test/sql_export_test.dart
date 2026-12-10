@@ -120,4 +120,63 @@ void main() {
       '',
     );
   });
+
+  group('buildSelectAllSql', () {
+    test('qualifies the table the way each dialect expects', () {
+      String ref(SqlDialect dialect) => buildSelectAllSql(
+            dialect: dialect,
+            database: 'library',
+            schema: 'public',
+            table: 'books',
+          );
+
+      // PostgreSQL resolves the schema inside the connected database.
+      expect(ref(SqlDialect.postgres), 'SELECT * FROM public.books');
+      // MySQL's database is its schema.
+      expect(ref(SqlDialect.mysql), 'SELECT * FROM library.books');
+      // SQL Server needs all three parts.
+      expect(
+        ref(SqlDialect.sqlServer),
+        'SELECT * FROM [library].[public].[books]',
+      );
+    });
+
+    test('quotes only the identifiers that need it', () {
+      expect(
+        buildSelectAllSql(
+          dialect: SqlDialect.postgres,
+          database: 'library',
+          schema: 'public',
+          table: 'books archive',
+        ),
+        'SELECT * FROM public."books archive"',
+      );
+    });
+
+    test('carries the Rows view filter and sort, and never caps the rows', () {
+      expect(
+        buildSelectAllSql(
+          dialect: SqlDialect.postgres,
+          database: 'library',
+          schema: 'public',
+          table: 'books',
+          where: 'rating >= 4.5',
+          orderBy: 'rating DESC',
+        ),
+        'SELECT * FROM public.books WHERE rating >= 4.5 ORDER BY rating DESC',
+      );
+      // Blank fragments are omitted rather than emitted as dangling clauses.
+      expect(
+        buildSelectAllSql(
+          dialect: SqlDialect.postgres,
+          database: 'library',
+          schema: 'public',
+          table: 'books',
+          where: '   ',
+          orderBy: '',
+        ),
+        'SELECT * FROM public.books',
+      );
+    });
+  });
 }

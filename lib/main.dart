@@ -21,6 +21,7 @@ import 'theme/compass_theme.dart';
 import 'theme/compass_theme_presets.dart';
 import 'theme/compass_typography.dart';
 import 'utils/sql_ddl.dart';
+import 'utils/sql_export.dart';
 import 'widgets/collection_tab_bar.dart';
 import 'widgets/compass_header.dart';
 import 'widgets/compass_hover.dart';
@@ -377,17 +378,31 @@ class _CompassAppState extends State<CompassApp> {
   bool _isImportExportModalOpen = false;
   ImportExportMode _importExportMode = ImportExportMode.export;
 
-  /// Non-null when the export modal was opened from a Query tab result.
+  /// Non-null when the export modal was opened from a Query tab result or a
+  /// Rows-view page instead of the whole table.
   List<SqlRow>? _exportedQueryRows;
 
   /// Title override for the export modal ("Export Result" / "… (all rows)").
   String? _exportedQueryTitle;
+
+  /// Table name written into an export opened from the Rows view, so SQL
+  /// `INSERT` statements keep targeting the real table (query results use
+  /// `query_result` instead).
+  String? _exportedRowsTableName;
 
   /// Export-scope confirmation (current page vs every row).
   bool _isExportScopeModalOpen = false;
   SqlQueryResult? _exportScopeResult;
   bool _isExportingAll = false;
   String? _exportScopeError;
+
+  /// True when the export-scope dialog was opened from the Rows view rather
+  /// than a Query tab result; it changes what "everything" has to read.
+  bool _exportScopeFromRows = false;
+
+  /// The rows on screen in the Rows view (already sorted for display), which is
+  /// what "current page" exports.
+  List<SqlRow>? _exportScopePageRows;
 
   /// SQL fragment handed to the Query tab by a view's "Open in Query" action.
   String? _pendingSql;
@@ -1189,6 +1204,7 @@ class _CompassAppState extends State<CompassApp> {
       _importExportMode = mode;
       _exportedQueryRows = null;
       _exportedQueryTitle = null;
+      _exportedRowsTableName = null;
       _isImportExportModalOpen = true;
     });
   }
@@ -1196,6 +1212,21 @@ class _CompassAppState extends State<CompassApp> {
   /// Asks whether to export the visible page or every row of the result.
   void _requestExportResult(SqlQueryResult result) {
     setState(() {
+      _exportScopeFromRows = false;
+      _exportScopePageRows = null;
+      _exportScopeResult = result;
+      _exportScopeError = null;
+      _isExportingAll = false;
+      _isExportScopeModalOpen = true;
+    });
+  }
+
+  /// The Rows view's Export action: the same page-or-everything choice a Query
+  /// tab result offers, scoped to the table the rows came from.
+  void _requestRowsExport(SqlQueryResult result, List<SqlRow> pageRows) {
+    setState(() {
+      _exportScopeFromRows = true;
+      _exportScopePageRows = pageRows;
       _exportScopeResult = result;
       _exportScopeError = null;
       _isExportingAll = false;
@@ -1206,8 +1237,16 @@ class _CompassAppState extends State<CompassApp> {
   void _exportCurrentResultPage() {
     final result = _exportScopeResult;
     if (result == null) return;
+    final fromRows = _exportScopeFromRows;
+    final rows = fromRows ? (_exportScopePageRows ?? result.rows) : result.rows;
     setState(() => _isExportScopeModalOpen = false);
-    _openExportRows(result.rows, title: 'Export Result');
+    _openExportRows(
+      rows,
+      title: fromRows
+          ? 'Export Table "$_selectedTableName" (current page)'
+          : 'Export Result',
+      tableName: fromRows ? _selectedTableName : null,
+    );
   }
 
   /// Re-runs the last statement without the per-page cap and exports it all.
@@ -1215,6 +1254,10 @@ class _CompassAppState extends State<CompassApp> {
   /// There is no row-count feedback while the server works, so the scope modal
   /// shows an indeterminate progress bar instead of a fake percentage.
   void _exportAllResultRows() {
+    if (_exportScopeFromRows) {
+      _exportAllRowsFromTable();
+      return;
+    }
     final tab = _activeCollectionTab;
     final sql = tab?.lastSql;
     if (sql == null || tab == null) {
@@ -1255,11 +1298,71 @@ class _CompassAppState extends State<CompassApp> {
     }());
   }
 
-  void _openExportRows(List<SqlRow> rows, {required String title}) {
+  /// Rows-view "everything": read every row that matches the query bar's filter
+  /// and sort, without the page window, then export it.
+  void _exportAllRowsFromTable() {
+    final db = _selectedDbName;
+    final schema = _selectedSchemaName;
+    final table = _selectedTableName;
+    if (table.isEmpty) {
+      setState(() => _exportScopeError = 'Open a table before exporting.');
+      return;
+    }
+    setState(() {
+      _isExportingAll = true;
+      _exportScopeError = null;
+    });
+    unawaited(() async {
+      try {
+        final everything = await databaseEngine.executeSql(
+          buildSelectAllSql(
+            dialect: _activeDialect,
+            database: db,
+            schema: schema,
+            table: table,
+            where: _queryOptions.where,
+            orderBy: _queryOptions.orderBy,
+          ),
+          db: db,
+          schema: schema,
+        );
+        if (!mounted) return;
+        if (everything.message != null && everything.rows.isEmpty) {
+          setState(() {
+            _isExportingAll = false;
+            _exportScopeError = everything.message;
+          });
+          return;
+        }
+        setState(() {
+          _isExportingAll = false;
+          _isExportScopeModalOpen = false;
+        });
+        _openExportRows(
+          everything.rows,
+          title: 'Export Table "$table" (all rows)',
+          tableName: table,
+        );
+      } catch (error) {
+        if (!mounted) return;
+        setState(() {
+          _isExportingAll = false;
+          _exportScopeError = error.toString();
+        });
+      }
+    }());
+  }
+
+  void _openExportRows(
+    List<SqlRow> rows, {
+    required String title,
+    String? tableName,
+  }) {
     setState(() {
       _importExportMode = ImportExportMode.export;
       _exportedQueryRows = rows;
       _exportedQueryTitle = title;
+      _exportedRowsTableName = tableName;
       _isImportExportModalOpen = true;
     });
   }
@@ -1509,7 +1612,11 @@ class _CompassAppState extends State<CompassApp> {
                                   if (_activeTabIndex >= 0 &&
                                       !_isSqlTab &&
                                       !_isFunctionTab)
-                                    _buildTableHeader(activeTable),
+                                    _buildTableHeader(
+                                      activeTable,
+                                      queryResult,
+                                      pageRows,
+                                    ),
                                   if (_activeTabIndex >= 0 &&
                                       _activeTab == 'rows')
                                     CompassQueryBar(
@@ -1743,10 +1850,13 @@ class _CompassAppState extends State<CompassApp> {
               ExportScopeModal(
                 isOpen: _isExportScopeModalOpen,
                 onClose: () => setState(() => _isExportScopeModalOpen = false),
+                rowsView: _exportScopeFromRows,
                 pageRowCount: _exportScopeResult?.rows.length ?? 0,
                 totalCount: _exportScopeResult?.totalCount ?? 0,
                 totalIsExact: _exportScopeResult?.totalIsExact ?? true,
-                canExportAll: _activeCollectionTab?.lastSql != null,
+                canExportAll: _exportScopeFromRows
+                    ? _selectedTableName.isNotEmpty
+                    : _activeCollectionTab?.lastSql != null,
                 isRunning: _isExportingAll,
                 error: _exportScopeError,
                 onExportPage: _exportCurrentResultPage,
@@ -1760,7 +1870,7 @@ class _CompassAppState extends State<CompassApp> {
                 schemaName: _selectedSchemaName,
                 tableName: _exportedQueryRows == null
                     ? _selectedTableName
-                    : 'query_result',
+                    : (_exportedRowsTableName ?? 'query_result'),
                 rows: _exportedQueryRows ?? rows,
                 dialect: _activeDialect,
                 exportTitle: _exportedQueryTitle,
@@ -1997,7 +2107,11 @@ class _CompassAppState extends State<CompassApp> {
     );
   }
 
-  Widget _buildTableHeader(SqlTable? activeTable) {
+  Widget _buildTableHeader(
+    SqlTable? activeTable,
+    SqlQueryResult queryResult,
+    List<SqlRow> pageRows,
+  ) {
     return Container(
       decoration: BoxDecoration(
         color: _theme.bgPanel,
@@ -2201,7 +2315,10 @@ class _CompassAppState extends State<CompassApp> {
                         svg: CompassSvgIcons.download,
                         label: 'Export',
                         iconColor: _theme.textMuted,
-                        onTap: () => _openImportExport(ImportExportMode.export),
+                        // Same page-or-everything choice the Query tab offers;
+                        // this used to dump the mirror (every table row,
+                        // ignoring the filter) or only the loaded page.
+                        onTap: () => _requestRowsExport(queryResult, pageRows),
                       ),
                     ],
                   ),

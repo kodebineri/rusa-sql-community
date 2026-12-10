@@ -602,6 +602,7 @@ class _CompassSidebarState extends State<CompassSidebar> {
         widget.selectedTable == null;
     final tables = entry.tables;
     final functions = entry.functions;
+    final touch = CompassDensity.of(context).isTouch;
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 2.0),
@@ -699,13 +700,18 @@ class _CompassSidebarState extends State<CompassSidebar> {
                       _buildTableItem(db.name, schema.name, table),
                   if (functions.isNotEmpty &&
                       widget.onOpenFunction != null) ...[
-                    const SizedBox(height: 4.0),
+                    SizedBox(height: touch ? 10.0 : 4.0),
                     Padding(
-                      padding: const EdgeInsets.only(left: 8.0, bottom: 2.0),
+                      padding: EdgeInsets.only(
+                        left: 8.0,
+                        bottom: touch ? 4.0 : 2.0,
+                      ),
                       child: Text(
                         'FUNCTIONS',
                         style: CompassTypography.monoBold(
-                            color: _theme.textMuted, size: 9.0),
+                          color: _theme.textMuted,
+                          size: touch ? 10.0 : 9.0,
+                        ),
                       ),
                     ),
                     for (final function in functions)
@@ -800,11 +806,80 @@ class _CompassSidebarState extends State<CompassSidebar> {
     final selected = widget.selectedDb == db &&
         widget.selectedSchema == schema &&
         widget.selectedTable == function.name;
+    final density = CompassDensity.of(context);
+    // Every other tree row is 44 dp tall on touch because it holds icon
+    // buttons; a function row holds none, so it used to collapse to ~23 dp and
+    // its rows touched each other. It also has two pieces of text, which do not
+    // fit side by side in a phone-width sidebar.
+    final touch = density.isTouch;
+
+    final signature = Text(
+      function.signature,
+      maxLines: touch ? 2 : 1,
+      overflow: TextOverflow.ellipsis,
+      style: selected
+          ? CompassTypography.monoMedium(color: _theme.accent)
+          : CompassTypography.monoSmall(color: _theme.textSecondary),
+    );
+
+    Widget content;
+    if (touch) {
+      content = Row(
+        children: [
+          CompassSvg(
+            svgString: CompassSvgIcons.code,
+            size: 13.0,
+            color: selected ? _theme.accent : _theme.textMuted,
+          ),
+          const SizedBox(width: 6.0),
+          Expanded(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: density.minTapTarget),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  signature,
+                  if (function.returnType.isNotEmpty) ...[
+                    const SizedBox(height: 2.0),
+                    Text(
+                      'returns ${function.returnType}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: CompassTypography.caption(color: _theme.textMuted),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      );
+    } else {
+      content = Row(
+        children: [
+          CompassSvg(
+            svgString: CompassSvgIcons.code,
+            size: 13.0,
+            color: selected ? _theme.accent : _theme.textMuted,
+          ),
+          const SizedBox(width: 6.0),
+          Expanded(child: signature),
+          if (function.returnType.isNotEmpty)
+            Text(
+              function.returnType,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: CompassTypography.caption(color: _theme.textMuted),
+            ),
+        ],
+      );
+    }
 
     return CompassHover(
       onTap: () => widget.onOpenFunction?.call(db, schema, function.name),
       builder: (hovered) => Container(
-        margin: const EdgeInsets.only(bottom: 2.0),
+        margin: EdgeInsets.only(bottom: touch ? 4.0 : 2.0),
         padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 5.0),
         decoration: BoxDecoration(
           color: selected
@@ -815,33 +890,7 @@ class _CompassSidebarState extends State<CompassSidebar> {
               ? Border.all(color: _theme.greenBadgeBorder, width: 1.0)
               : null,
         ),
-        child: Row(
-          children: [
-            CompassSvg(
-              svgString: CompassSvgIcons.code,
-              size: 13.0,
-              color: selected ? _theme.accent : _theme.textMuted,
-            ),
-            const SizedBox(width: 6.0),
-            Expanded(
-              child: Text(
-                function.signature,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: selected
-                    ? CompassTypography.monoMedium(color: _theme.accent)
-                    : CompassTypography.monoSmall(color: _theme.textSecondary),
-              ),
-            ),
-            if (function.returnType.isNotEmpty)
-              Text(
-                function.returnType,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: CompassTypography.caption(color: _theme.textMuted),
-              ),
-          ],
-        ),
+        child: content,
       ),
     );
   }

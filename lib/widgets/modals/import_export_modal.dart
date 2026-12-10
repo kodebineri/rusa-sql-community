@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import '../../icons/compass_svg_icons.dart';
 import '../../models/sql_models.dart';
+import '../../services/export_share.dart';
 import '../../services/row_exporter.dart';
 import '../../services/sql_engine.dart';
 import '../../theme/compass_colors.dart';
@@ -335,25 +336,58 @@ class _ImportExportModalState extends State<ImportExportModal> {
     try {
       final extension = _fileExtension(_format);
       final suggestedName = '${widget.tableName}.$extension';
+      // Android and iOS have no save dialog, so they write a cache file and let
+      // the user pick a destination in the share sheet (see export_share.dart).
+      final shares = exportUsesShareSheet;
 
-      _setIndeterminateProgress('Waiting for save location…');
-      await _yieldFrame();
-      final location = await getSaveLocation(
-        suggestedName: suggestedName,
-        acceptedTypeGroups: [
-          XTypeGroup(label: _fileTypeLabel(_format), extensions: [extension]),
-        ],
-      );
-      if (!mounted || location == null) return;
+      final File target;
+      if (shares) {
+        _setIndeterminateProgress('Preparing the file to share…');
+        await _yieldFrame();
+        target = await createShareExportFile(suggestedName);
+      } else {
+        _setIndeterminateProgress('Waiting for save location…');
+        await _yieldFrame();
+        final location = await getSaveLocation(
+          suggestedName: suggestedName,
+          acceptedTypeGroups: [
+            XTypeGroup(
+              label: _fileTypeLabel(_format),
+              extensions: [extension],
+            ),
+          ],
+        );
+        if (!mounted || location == null) return;
+        target = File(location.path);
+      }
 
-      // Streams straight into the chosen path: the bytes never pile up in RAM,
-      // which is the whole point of exporting a large result.
-      final file = File(location.path);
-      final summary = await _pump(_buildExporter(), SqlFileSink(file));
+      // Streams straight into the file: the bytes never pile up in RAM, which
+      // is the whole point of exporting a large result.
+      final summary = await _pump(_buildExporter(), SqlFileSink(target));
       if (!mounted) return;
       if (summary == null) {
         setState(() {
           _statusText = 'Export cancelled.';
+          _statusIsError = false;
+        });
+        return;
+      }
+
+      if (shares) {
+        await shareExportFile(
+          target,
+          subject: suggestedName,
+          mimeType: _mimeType(_format),
+          anchor: _shareAnchor(),
+        );
+        if (!mounted) return;
+        setState(() {
+          // The streamed content is not held anywhere, so there is nothing to
+          // preview after a download.
+          _exportPreview = '';
+          _statusText = 'Exported ${summary.rows} '
+              'row${summary.rows == 1 ? '' : 's'} (${summary.humanSize}). '
+              'Choose where to save it in the share sheet.';
           _statusIsError = false;
         });
         return;
@@ -365,7 +399,7 @@ class _ImportExportModalState extends State<ImportExportModal> {
         _exportPreview = '';
         _statusText = 'Saved ${summary.rows} '
             'row${summary.rows == 1 ? '' : 's'} (${summary.humanSize}) '
-            'to ${location.path}';
+            'to ${target.path}';
         _statusIsError = false;
       });
     } catch (err) {
@@ -377,6 +411,13 @@ class _ImportExportModalState extends State<ImportExportModal> {
     } finally {
       _endWork();
     }
+  }
+
+  /// Rectangle the iPad share popover points at.
+  Rect? _shareAnchor() {
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) return null;
+    return box.localToGlobal(Offset.zero) & box.size;
   }
 
   Future<void> _pickFile() async {
@@ -517,6 +558,14 @@ class _ImportExportModalState extends State<ImportExportModal> {
         'sql' => 'SQL files',
         'csv' => 'CSV files',
         _ => 'JSON files',
+      };
+
+  /// MIME type the share sheet advertises, so receivers open the export with
+  /// the right editor instead of a generic binary viewer.
+  String _mimeType(String format) => switch (format) {
+        'sql' => 'application/sql',
+        'csv' => 'text/csv',
+        _ => 'application/json',
       };
 
   @override

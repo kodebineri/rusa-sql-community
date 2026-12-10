@@ -38,6 +38,20 @@ instance (`PostgresService`, `MysqlService` or `SqlServerService`).
   `network.server` (Flutter tooling / hot reload) and `cs.allow-jit`. The macOS workflow
   asserts both release entitlements on the signed bundle, so a regression fails CI instead of
   shipping a DMG nobody can connect with.
+- **Saving an export is platform-split.** `file_selector` only implements `getSaveLocation` on
+  desktop; on Android/iOS the platform interface falls back to `getSavePath`, which throws
+  `UnimplementedError: getSavePath() has not been implemented` (it used to surface as
+  "Could not save file" in the export dialog). `lib/services/export_share.dart` streams the export
+  into `<cache>/rusa_export/<stamp>/` and shares it from there. **Android** passes that exact path
+  to the `rusa/export_share` channel (`MainActivity.kt`), which turns it into a `FileProvider`
+  content URI and starts the chooser — the file is never written a second time. Do **not** route
+  Android back through `share_plus`: it copies anything outside its own `cache/share_plus/` folder
+  (a second full write) and throws `IOException` for files already inside it. **iOS** uses
+  `share_plus` (that path does not copy). Day-old export directories are swept on the next export.
+  Desktop keeps the `FileSaveLocation` path, and the streamed `SqlFileSink` writes bytes straight to
+  disk on every platform, so a large export never has to fit in RAM. The provider root that makes
+  this work is `android/app/src/main/res/xml/export_file_paths.xml` (`rusa_export/` under the cache
+  dir) — a file outside it makes `getUriForFile` throw.
 - Saved connection profiles live in platform secure storage (`flutter_secure_storage`;
   Android `minSdk 24`, Linux needs `libsecret-1-dev` to build); EULA/theme flags stay in
   `SharedPreferences`.
@@ -60,12 +74,27 @@ instance (`PostgresService`, `MysqlService` or `SqlServerService`).
   descriptively, and About / EULA / Privacy carry a non-affiliation disclaimer.
 - **Launcher icon:** `assets/icon/icon.png` (1024×1024, no alpha) is the source of truth.
   `flutter_launcher_icons` (dev dependency; `flutter_launcher_icons:` in `pubspec.yaml` covers
-  android, ios, windows and `macos: generate: true`) generates the Android mipmaps, both
+  android, ios, windows and `macos: generate: true`) generates the Android resources, both
   `AppIcon.appiconset`s (iOS and `macos/Runner/Assets.xcassets/`) and
-  `windows/runner/resources/app_icon.ico`. After replacing the PNG run
-  `dart run flutter_launcher_icons` — then check `ios/Runner.xcodeproj/project.pbxproj`:
-  recent versions wrongly rewrite `ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS`
-  to `AppIcon` (it must stay `YES`).
+  `windows/runner/resources/app_icon.ico`. **Android is not fed the poster PNG.** `icon.png` is a
+  square poster (deer + an `SQL` pill in the bottom-right corner); a launcher masks the icon into
+  its own shape, so a plain square bitmap is treated as a *legacy* icon and Android shrinks it onto
+  a white plate — the "small logo in a big white circle" look. `tool/generate_android_icons.dart`
+  cuts the deer out of the poster (the mark is symmetric, the pill is not, so the crop is measured
+  on the left half and mirrored; the pill never leaks in) and writes three files:
+  `assets/icon/android_foreground.png` (deer over the icon's own navy `#123354`, sized so nothing
+  is clipped by the visible 72 dp circle), `assets/icon/android_legacy.png` (square icon for
+  API < 26, mark at 88 % of the canvas) and `assets/icon/android_monochrome.png` (Android 13
+  themed-icon silhouette). `pubspec.yaml` points `image_path_android`, `adaptive_icon_*` and
+  `adaptive_icon_foreground_inset: 0` at them (the default 16 % inset would shrink the layers a
+  second time). So after replacing `icon.png` run
+  `dart run tool/generate_android_icons.dart && dart run flutter_launcher_icons` — then check
+  `ios/Runner.xcodeproj/project.pbxproj`: the plugin wrongly rewrites
+  `ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS` to `AppIcon` (it must stay
+  `YES`). It also rewrites `windows/runner/resources/app_icon.ico` and normalizes
+  `macos/.../AppIcon.appiconset/Contents.json`, neither of which it should own — `git checkout`
+  those two after a run (the Windows workflows regenerate the `.ico` from
+  `tool/generate_installer_icon.dart` anyway).
 - **Identifiers:** OS app id is **`com.kodebineri.rusasql`** (Android `applicationId`/`namespace`
   + `MainActivity` package under `kotlin/com/kodebineri/rusasql/`, iOS/macOS
   `PRODUCT_BUNDLE_IDENTIFIER`; macOS `macos/Runner/Configs/AppInfo.xcconfig`, where

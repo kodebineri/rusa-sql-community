@@ -6,8 +6,10 @@ import '../../icons/compass_svg_icons.dart';
 import '../../icons/sql_dialect_icon.dart';
 import '../../models/sql_models.dart';
 import '../../theme/compass_colors.dart';
+import '../../theme/compass_density.dart';
 import '../../theme/compass_theme.dart';
 import '../../theme/compass_typography.dart';
+import '../compass_hover.dart';
 import '../compass_icon_button.dart';
 import 'compass_modal.dart';
 
@@ -511,69 +513,98 @@ class _ConnectionModalState extends State<ConnectionModal> {
   Widget build(BuildContext context) {
     if (!widget.isOpen) return const SizedBox.shrink();
 
+    // Phone layout: the fixed 560 px card becomes an edge-to-edge sheet with
+    // narrower padding, a tile grid for the database types and stacked field
+    // pairs, so nothing is squeezed into half of a 320 px viewport.
+    final compact = _compact;
+    final hPad = compact ? 16.0 : 20.0;
+    final gap = compact ? 12.0 : 16.0;
+
     return Positioned.fill(
       child: Container(
         color: CompassColors.modalOverlay,
         alignment: Alignment.center,
         child: SafeArea(
-          child: Container(
-            width: 560.0,
-            margin: const EdgeInsets.all(24.0),
-            decoration: BoxDecoration(
-              color: _theme.bgPanel,
-              borderRadius: BorderRadius.circular(12.0),
-              border: Border.all(color: _theme.border, width: 1.0),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x66000000),
-                  blurRadius: 24.0,
-                  offset: Offset(0, 8),
-                ),
-              ],
+          // The shell's keyboard inset padding wraps only the shell column, so
+          // the dialog has to lift itself: otherwise the footer (and the
+          // Connect button) sits behind the on-screen keyboard while typing.
+          child: Padding(
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.viewInsetsOf(context).bottom,
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _buildHeader(),
-                Flexible(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(20.0, 16.0, 20.0, 16.0),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _buildDialectSection(),
-                        const SizedBox(height: 16.0),
-                        _buildUriSection(),
-                        if (_editingId != null) ...[
-                          const SizedBox(height: 12.0),
-                          _buildEditingBanner(),
-                        ],
-                        if (_connectError != null) ...[
-                          const SizedBox(height: 12.0),
-                          CompassErrorBanner(message: _connectError!),
-                        ],
-                        if (_testMessage != null) ...[
-                          const SizedBox(height: 12.0),
-                          _buildSuccessBanner(),
-                        ],
-                        const SizedBox(height: 16.0),
-                        _buildNameSection(),
-                        const SizedBox(height: 16.0),
-                        _buildAdvancedSection(),
-                        const SizedBox(height: 16.0),
-                        _buildSshSection(),
-                        const SizedBox(height: 20.0),
-                        _buildSampleDataSection(),
-                        const SizedBox(height: 16.0),
-                        _buildSavedSection(),
-                      ],
-                    ),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final margin = compact ? 12.0 : 24.0;
+                // The card fills the width on a phone; `double.infinity` is not a
+                // valid width under the loose constraints `Align` hands down.
+                final width =
+                    compact ? constraints.maxWidth - margin * 2 : 560.0;
+                return Container(
+                  width: width,
+                  margin: EdgeInsets.all(margin),
+                  decoration: BoxDecoration(
+                    color: _theme.bgPanel,
+                    borderRadius: BorderRadius.circular(12.0),
+                    border: Border.all(color: _theme.border, width: 1.0),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x66000000),
+                        blurRadius: 24.0,
+                        offset: Offset(0, 8),
+                      ),
+                    ],
                   ),
-                ),
-                _buildFooter(),
-              ],
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _buildHeader(),
+                      Flexible(
+                        child: SingleChildScrollView(
+                          padding: EdgeInsets.fromLTRB(
+                            hPad,
+                            compact ? 12.0 : 16.0,
+                            hPad,
+                            compact ? 12.0 : 16.0,
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              _buildDialectSection(),
+                              SizedBox(height: gap),
+                              _buildUriSection(),
+                              if (_editingId != null) ...[
+                                const SizedBox(height: 12.0),
+                                _buildEditingBanner(),
+                              ],
+                              if (_connectError != null) ...[
+                                const SizedBox(height: 12.0),
+                                CompassErrorBanner(message: _connectError!),
+                              ],
+                              if (_testMessage != null) ...[
+                                const SizedBox(height: 12.0),
+                                _buildSuccessBanner(),
+                              ],
+                              SizedBox(height: gap),
+                              _buildNameSection(),
+                              SizedBox(height: gap),
+                              _buildAdvancedSection(),
+                              SizedBox(height: gap),
+                              _buildSshSection(),
+                              SizedBox(height: gap),
+                              _buildSampleDataSection(),
+                              SizedBox(height: gap),
+                              _buildSavedSection(),
+                            ],
+                          ),
+                        ),
+                      ),
+                      _buildFooter(),
+                    ],
+                  ),
+                );
+              },
             ),
           ),
         ),
@@ -581,51 +612,69 @@ class _ConnectionModalState extends State<ConnectionModal> {
     );
   }
 
+  /// True when the dialog has phone-sized room. The layout then swaps the
+  /// fixed 560 px card for a full-width sheet: equal-width dialect tiles,
+  /// stacked paired fields and a 2×2 footer action grid.
+  bool get _compact => MediaQuery.sizeOf(context).width < 600.0;
+
   Widget _buildHeader() {
+    final compact = _compact;
+    final titles = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Connect to SQL Server',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: CompassTypography.title(
+            color: _theme.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 2.0),
+        Text(
+          'PostgreSQL, MySQL / MariaDB and SQL Server over a connection URI',
+          maxLines: compact ? 2 : 1,
+          overflow: TextOverflow.ellipsis,
+          style: CompassTypography.caption(
+            color: _theme.textMuted,
+          ),
+        ),
+      ],
+    );
+
     return Container(
-      padding: const EdgeInsets.fromLTRB(20.0, 16.0, 20.0, 16.0),
+      padding: EdgeInsets.fromLTRB(
+        compact ? 16.0 : 20.0,
+        14.0,
+        compact ? 8.0 : 20.0,
+        14.0,
+      ),
       decoration: BoxDecoration(
         color: _theme.bgSubtle,
         border: Border(bottom: BorderSide(color: _theme.border, width: 1.0)),
       ),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // The brand mark costs 42 of the ~190 px a phone has for the title,
+          // which used to ellipsize "Connect to SQL Server".
+          if (!compact) ...[
+            Container(
+              width: 32.0,
+              height: 32.0,
+              alignment: Alignment.center,
+              child: CompassSvg(
+                svgString: CompassSvgIcons.rusa,
+                size: 32.0,
+                color: _theme.brandMark,
+              ),
+            ),
+            const SizedBox(width: 10.0),
+          ],
           Expanded(
-            child: Row(
-              children: [
-                Container(
-                  width: 32.0,
-                  height: 32.0,
-                  alignment: Alignment.center,
-                  child: CompassSvg(
-                    svgString: CompassSvgIcons.rusa,
-                    size: 32.0,
-                    color: _theme.brandMark,
-                  ),
-                ),
-                const SizedBox(width: 10.0),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Connect to SQL Server',
-                        style: CompassTypography.title(
-                          color: _theme.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 2.0),
-                      Text(
-                        'PostgreSQL, MySQL / MariaDB and SQL Server over a connection URI',
-                        style: CompassTypography.caption(
-                          color: _theme.textMuted,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+            child: Padding(
+              padding: EdgeInsets.only(top: compact ? 2.0 : 0.0),
+              child: titles,
             ),
           ),
           CompassIconButton(
@@ -646,13 +695,26 @@ class _ConnectionModalState extends State<ConnectionModal> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const CompassFieldLabel(label: 'Database Type'),
-        Wrap(
-          spacing: 8.0,
-          children: [
-            for (final dialect in SqlDialect.values)
-              _dialectChip(dialect.label, dialect),
-          ],
-        ),
+        if (_compact)
+          // Three equal tiles read as one control; the desktop wrap left ragged
+          // half-rows at phone widths. The tiles have a fixed height, so the row
+          // must not stretch them (the scroller has no bounded height).
+          Row(
+            children: [
+              for (var i = 0; i < SqlDialect.values.length; i++) ...[
+                if (i > 0) const SizedBox(width: 8.0),
+                Expanded(child: _dialectTile(SqlDialect.values[i])),
+              ],
+            ],
+          )
+        else
+          Wrap(
+            spacing: 8.0,
+            children: [
+              for (final dialect in SqlDialect.values)
+                _dialectChip(dialect.label, dialect),
+            ],
+          ),
         if (_dialect == SqlDialect.sqlServer) ...[
           const SizedBox(height: 8.0),
           Text(
@@ -663,6 +725,57 @@ class _ConnectionModalState extends State<ConnectionModal> {
           ),
         ],
       ],
+    );
+  }
+
+  /// Phone dialect option: icon above a centred label, all three the same
+  /// width and height.
+  Widget _dialectTile(SqlDialect dialect) {
+    final selected = dialect == _dialect;
+    return GestureDetector(
+      onTap: _isConnecting ? null : () => _selectDialect(dialect),
+      child: Container(
+        height: 76.0,
+        padding: const EdgeInsets.symmetric(horizontal: 6.0, vertical: 8.0),
+        decoration: BoxDecoration(
+          color: selected ? _theme.greenBadgeBg : _theme.bgSubtle,
+          borderRadius: BorderRadius.circular(8.0),
+          border: Border.all(
+            color: selected ? _theme.accent : _theme.border,
+            width: selected ? 1.5 : 1.0,
+          ),
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.start,
+          children: [
+            Semantics(
+              label: dialect.iconSemanticLabel,
+              image: true,
+              child: CompassSvg(
+                svgString: dialect.iconSvg,
+                size: 18.0,
+                color: selected ? _theme.accent : _theme.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 8.0),
+            // The label box takes the rest of the tile so the icons line up
+            // across all three, whether the label needs one line or two.
+            Expanded(
+              child: Center(
+                child: Text(
+                  dialect.label,
+                  maxLines: 2,
+                  textAlign: TextAlign.center,
+                  overflow: TextOverflow.ellipsis,
+                  style: CompassTypography.caption(
+                    color: selected ? _theme.accent : _theme.textSecondary,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -714,31 +827,36 @@ class _ConnectionModalState extends State<ConnectionModal> {
   }
 
   Widget _buildUriSection() {
+    final field = CompassInput(
+      controller: _uriController,
+      onChanged: _onUriChanged,
+      placeholder: switch (_dialect) {
+        SqlDialect.postgres => 'postgresql://localhost:5432/postgres',
+        SqlDialect.mysql => 'mysql://localhost:3306',
+        SqlDialect.sqlServer => 'sqlserver://localhost:1433/master',
+      },
+      suffix: _buildUriCopyButton(),
+    );
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const CompassFieldLabel(label: 'Connection String'),
-        Row(
-          children: [
-            Expanded(
-              child: CompassInput(
-                controller: _uriController,
-                onChanged: _onUriChanged,
-                placeholder: switch (_dialect) {
-                  SqlDialect.postgres => 'postgresql://localhost:5432/postgres',
-                  SqlDialect.mysql => 'mysql://localhost:3306',
-                  SqlDialect.sqlServer => 'sqlserver://localhost:1433/master',
-                },
-                suffix: _buildUriCopyButton(),
+        // On a phone the field gets the full row: a 44 dp Connect beside it
+        // squeezed the URI (and duplicated the footer's primary action).
+        if (_compact)
+          field
+        else
+          Row(
+            children: [
+              Expanded(child: field),
+              const SizedBox(width: 8.0),
+              CompassPrimaryButton(
+                label: _isConnecting ? 'Connecting…' : 'Connect',
+                onTap: _isConnecting ? null : _connect,
               ),
-            ),
-            const SizedBox(width: 8.0),
-            CompassPrimaryButton(
-              label: _isConnecting ? 'Connecting…' : 'Connect',
-              onTap: _isConnecting ? null : _connect,
-            ),
-          ],
-        ),
+            ],
+          ),
       ],
     );
   }
@@ -767,6 +885,16 @@ class _ConnectionModalState extends State<ConnectionModal> {
   }
 
   Widget _buildEditingBanner() {
+    final label = Text(
+      'Editing “${_editingName ?? ''}”. Update & Connect to save it.',
+      style: CompassTypography.bodyMedium(color: _theme.textPrimary),
+    );
+    final icon = CompassSvg(
+      svgString: CompassSvgIcons.pencil,
+      size: 14.0,
+      color: _theme.accent,
+    );
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 8.0),
       decoration: BoxDecoration(
@@ -774,29 +902,43 @@ class _ConnectionModalState extends State<ConnectionModal> {
         borderRadius: BorderRadius.circular(8.0),
         border: Border.all(color: _theme.accent, width: 1.0),
       ),
-      child: Row(
-        children: [
-          CompassSvg(
-            svgString: CompassSvgIcons.pencil,
-            size: 14.0,
-            color: _theme.accent,
-          ),
-          const SizedBox(width: 8.0),
-          Expanded(
-            child: Text(
-              'Editing “${_editingName ?? ''}”. Update & Connect to save it.',
-              style: CompassTypography.bodyMedium(color: _theme.textPrimary),
+      child: _compact
+          // The inline "Cancel edit" link was a ~15 dp tap target; on a phone it
+          // becomes a proper button on its own line.
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    icon,
+                    const SizedBox(width: 8.0),
+                    Expanded(child: label),
+                  ],
+                ),
+                const SizedBox(height: 8.0),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: CompassSecondaryButton(
+                    label: 'Cancel edit',
+                    onTap: _isConnecting ? null : _cancelEditing,
+                  ),
+                ),
+              ],
+            )
+          : Row(
+              children: [
+                icon,
+                const SizedBox(width: 8.0),
+                Expanded(child: label),
+                GestureDetector(
+                  onTap: _isConnecting ? null : _cancelEditing,
+                  child: Text(
+                    'Cancel edit',
+                    style: CompassTypography.header(color: _theme.accent),
+                  ),
+                ),
+              ],
             ),
-          ),
-          GestureDetector(
-            onTap: _isConnecting ? null : _cancelEditing,
-            child: Text(
-              'Cancel edit',
-              style: CompassTypography.header(color: _theme.accent),
-            ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -884,29 +1026,21 @@ class _ConnectionModalState extends State<ConnectionModal> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          const CompassFieldLabel(label: 'Host'),
-                          CompassInput(controller: _hostController),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 12.0),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          const CompassFieldLabel(label: 'Port'),
-                          CompassInput(controller: _portController),
-                        ],
-                      ),
-                    ),
-                  ],
+                _fieldPair(
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const CompassFieldLabel(label: 'Host'),
+                      CompassInput(controller: _hostController),
+                    ],
+                  ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const CompassFieldLabel(label: 'Port'),
+                      CompassInput(controller: _portController),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 12.0),
                 CompassFieldLabel(
@@ -925,59 +1059,50 @@ class _ConnectionModalState extends State<ConnectionModal> {
                       : _dialect.defaultDatabase,
                 ),
                 const SizedBox(height: 12.0),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          CompassFieldLabel(
-                            label: 'Username',
-                            hint: _dialect == SqlDialect.sqlServer
-                                ? 'Required for SQL Server'
-                                : 'Optional',
-                          ),
-                          CompassInput(
-                            controller: _usernameController,
-                            mono: false,
-                            placeholder: _dialect == SqlDialect.sqlServer
-                                ? 'sa'
-                                : 'Optional',
-                          ),
-                        ],
+                _fieldPair(
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      CompassFieldLabel(
+                        label: 'Username',
+                        hint: _dialect == SqlDialect.sqlServer
+                            ? 'Required for SQL Server'
+                            : 'Optional',
                       ),
-                    ),
-                    const SizedBox(width: 12.0),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          CompassFieldLabel(
-                            label: 'Password',
-                            hint: _dialect == SqlDialect.sqlServer
-                                ? 'Required for SQL Server'
-                                : 'Optional',
-                          ),
-                          CompassInput(
-                            controller: _passwordController,
-                            mono: false,
-                            obscureText: true,
-                            placeholder: _dialect == SqlDialect.sqlServer
-                                ? 'Required'
-                                : 'Optional',
-                          ),
-                        ],
+                      CompassInput(
+                        controller: _usernameController,
+                        mono: false,
+                        placeholder: _dialect == SqlDialect.sqlServer
+                            ? 'sa'
+                            : 'Optional',
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      CompassFieldLabel(
+                        label: 'Password',
+                        hint: _dialect == SqlDialect.sqlServer
+                            ? 'Required for SQL Server'
+                            : 'Optional',
+                      ),
+                      CompassInput(
+                        controller: _passwordController,
+                        mono: false,
+                        obscureText: true,
+                        placeholder: _dialect == SqlDialect.sqlServer
+                            ? 'Required'
+                            : 'Optional',
+                      ),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 12.0),
                 const CompassFieldLabel(label: 'SSL Mode'),
-                Wrap(
-                  spacing: 8.0,
-                  children: [for (final mode in _sslModes) _sslChip(mode)],
-                ),
+                _chipGroup([
+                  for (final mode in _sslModes) _sslChip(mode),
+                ]),
                 if (_sslMode != 'require') ...[
                   const SizedBox(height: 8.0),
                   CompassErrorBanner(
@@ -1002,6 +1127,38 @@ class _ConnectionModalState extends State<ConnectionModal> {
     );
   }
 
+  /// Two fields side by side on desktop, stacked on a phone so neither input is
+  /// squeezed into half of the sheet.
+  Widget _fieldPair(Widget first, Widget second, {int firstFlex = 1}) {
+    if (_compact) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [first, const SizedBox(height: 12.0), second],
+      );
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(flex: firstFlex, child: first),
+        const SizedBox(width: 12.0),
+        Expanded(child: second),
+      ],
+    );
+  }
+
+  /// Chips in a wrap on desktop, in one equal-width row on a phone.
+  Widget _chipGroup(List<Widget> chips) {
+    if (!_compact) return Wrap(spacing: 8.0, children: chips);
+    return Row(
+      children: [
+        for (var i = 0; i < chips.length; i++) ...[
+          if (i > 0) const SizedBox(width: 8.0),
+          Expanded(child: chips[i]),
+        ],
+      ],
+    );
+  }
+
   Widget _sslChip(String mode) {
     final selected = mode == _sslMode;
     return GestureDetector(
@@ -1018,6 +1175,9 @@ class _ConnectionModalState extends State<ConnectionModal> {
         ),
         child: Text(
           mode,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: _compact ? TextAlign.center : TextAlign.start,
           style: CompassTypography.caption(
             color: selected ? _theme.accent : _theme.textSecondary,
           ),
@@ -1079,38 +1239,30 @@ class _ConnectionModalState extends State<ConnectionModal> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      flex: 2,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          const CompassFieldLabel(label: 'SSH Host'),
-                          CompassInput(
-                            key: const Key('ssh-host-input'),
-                            controller: _sshHostController,
-                            placeholder: 'bastion.example.com',
-                          ),
-                        ],
+                _fieldPair(
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const CompassFieldLabel(label: 'SSH Host'),
+                      CompassInput(
+                        key: const Key('ssh-host-input'),
+                        controller: _sshHostController,
+                        placeholder: 'bastion.example.com',
                       ),
-                    ),
-                    const SizedBox(width: 12.0),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          const CompassFieldLabel(label: 'Port'),
-                          CompassInput(
-                            key: const Key('ssh-port-input'),
-                            controller: _sshPortController,
-                            placeholder: '22',
-                          ),
-                        ],
+                    ],
+                  ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const CompassFieldLabel(label: 'Port'),
+                      CompassInput(
+                        key: const Key('ssh-port-input'),
+                        controller: _sshPortController,
+                        placeholder: '22',
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
+                  firstFlex: 2,
                 ),
                 const SizedBox(height: 12.0),
                 const CompassFieldLabel(label: 'SSH Username'),
@@ -1122,13 +1274,10 @@ class _ConnectionModalState extends State<ConnectionModal> {
                 ),
                 const SizedBox(height: 12.0),
                 const CompassFieldLabel(label: 'Authentication'),
-                Wrap(
-                  spacing: 8.0,
-                  children: [
-                    _sshAuthChip('Password', useKey: false),
-                    _sshAuthChip('Private Key', useKey: true),
-                  ],
-                ),
+                _chipGroup([
+                  _sshAuthChip('Password', useKey: false),
+                  _sshAuthChip('Private Key', useKey: true),
+                ]),
                 const SizedBox(height: 12.0),
                 if (_sshUsePrivateKey) ...[
                   const CompassFieldLabel(
@@ -1281,6 +1430,9 @@ class _ConnectionModalState extends State<ConnectionModal> {
         ),
         child: Text(
           label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: _compact ? TextAlign.center : TextAlign.start,
           style: CompassTypography.caption(
             color: selected ? _theme.accent : _theme.textSecondary,
           ),
@@ -1290,6 +1442,47 @@ class _ConnectionModalState extends State<ConnectionModal> {
   }
 
   Widget _buildSampleDataSection() {
+    final icon = Container(
+      width: 32.0,
+      height: 32.0,
+      decoration: BoxDecoration(
+        color: _theme.bgSubtle,
+        borderRadius: BorderRadius.circular(8.0),
+        border: Border.all(
+          color: _theme.greenBadgeBorder,
+          width: 1.0,
+        ),
+      ),
+      alignment: Alignment.center,
+      child: CompassSvg(
+        svgString: CompassSvgIcons.database,
+        size: 16.0,
+        color: _theme.accent,
+      ),
+    );
+    final copy = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Bundled SQL sample data',
+          style: CompassTypography.header(
+            color: _theme.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 2.0),
+        Text(
+          'library: books · publishers · genres  |  '
+          'social_networks: users · posts · comments',
+          style: CompassTypography.caption(color: _theme.textMuted),
+        ),
+      ],
+    );
+    final action = CompassPrimaryButton(
+      label: 'Connect',
+      onTap: _isConnecting ? null : _connectToSampleData,
+      fullWidth: _compact,
+    );
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1301,53 +1494,32 @@ class _ConnectionModalState extends State<ConnectionModal> {
             borderRadius: BorderRadius.circular(8.0),
             border: Border.all(color: _theme.greenBadgeBorder, width: 1.0),
           ),
-          child: Row(
-            children: [
-              Container(
-                width: 32.0,
-                height: 32.0,
-                decoration: BoxDecoration(
-                  color: _theme.bgSubtle,
-                  borderRadius: BorderRadius.circular(8.0),
-                  border: Border.all(
-                    color: _theme.greenBadgeBorder,
-                    width: 1.0,
-                  ),
-                ),
-                alignment: Alignment.center,
-                child: CompassSvg(
-                  svgString: CompassSvgIcons.database,
-                  size: 16.0,
-                  color: _theme.accent,
-                ),
-              ),
-              const SizedBox(width: 10.0),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+          // The card's Connect used to sit in the same row, leaving the sample
+          // table list ~100 px wide on a phone; it moves below the copy.
+          child: _compact
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      'Bundled SQL sample data',
-                      style: CompassTypography.header(
-                        color: _theme.textPrimary,
-                      ),
+                    Row(
+                      children: [
+                        icon,
+                        const SizedBox(width: 10.0),
+                        Expanded(child: copy),
+                      ],
                     ),
-                    const SizedBox(height: 2.0),
-                    Text(
-                      'library: books · publishers · genres  |  '
-                      'social_networks: users · posts · comments',
-                      style: CompassTypography.caption(color: _theme.textMuted),
-                    ),
+                    const SizedBox(height: 10.0),
+                    action,
+                  ],
+                )
+              : Row(
+                  children: [
+                    icon,
+                    const SizedBox(width: 10.0),
+                    Expanded(child: copy),
+                    const SizedBox(width: 8.0),
+                    action,
                   ],
                 ),
-              ),
-              const SizedBox(width: 8.0),
-              CompassPrimaryButton(
-                label: 'Connect',
-                onTap: _isConnecting ? null : _connectToSampleData,
-              ),
-            ],
-          ),
         ),
       ],
     );
@@ -1384,6 +1556,104 @@ class _ConnectionModalState extends State<ConnectionModal> {
 
   Widget _buildSavedItem(SqlConnectionProfile profile) {
     final isEditing = profile.id == _editingId;
+    final density = CompassDensity.of(context);
+    final canUse = !profile.legacy && !_isConnecting;
+
+    final info = GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: canUse ? () => _attemptConnect(profile) : null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            profile.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: CompassTypography.header(color: _theme.textPrimary),
+          ),
+          const SizedBox(height: 2.0),
+          Row(
+            children: [
+              if (!profile.legacy) ...[
+                Semantics(
+                  label: profile.dialect.iconSemanticLabel,
+                  image: true,
+                  child: CompassSvg(
+                    svgString: profile.dialect.iconSvg,
+                    size: 12.0,
+                    color: _theme.textMuted,
+                  ),
+                ),
+                const SizedBox(width: 5.0),
+              ],
+              Expanded(
+                child: Text(
+                  profile.legacy
+                      ? 'UNSUPPORTED — legacy profile'
+                      : '${profile.dialect.label} · ${profile.uri}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: CompassTypography.monoSmall(
+                    color: _theme.textMuted,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+
+    // The chip keeps its compact look but gets a finger-sized hit area on
+    // touch: the padded box is the tap target, not the ~25 dp chip itself.
+    final connectChip = CompassHover(
+      onTap: canUse ? () => _attemptConnect(profile) : null,
+      semanticLabel: 'Connect to ${profile.name}',
+      builder: (_) => ConstrainedBox(
+        constraints: BoxConstraints(minHeight: density.minTapTarget),
+        child: Align(
+          alignment: Alignment.center,
+          widthFactor: 1.0,
+          heightFactor: 1.0,
+          child: Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: 10.0,
+              vertical: 5.0,
+            ),
+            decoration: BoxDecoration(
+              color: _theme.bgPanel,
+              borderRadius: BorderRadius.circular(4.0),
+              border: Border.all(color: _theme.border, width: 1.0),
+            ),
+            child: Text(
+              'Connect',
+              maxLines: 1,
+              style: CompassTypography.caption(
+                color: profile.legacy ? _theme.textMuted : _theme.accent,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final editButton = CompassIconButton(
+      svgString: CompassSvgIcons.pencil,
+      onTap: canUse ? () => _startEditing(profile) : null,
+      size: 13.0,
+      padding: 4.0,
+      color: isEditing ? _theme.accent : _theme.textMuted,
+      semanticLabel: 'Edit saved connection',
+    );
+    final deleteButton = CompassIconButton(
+      svgString: CompassSvgIcons.trash,
+      onTap: () => widget.onDeleteConnection(profile.id),
+      size: 14.0,
+      padding: 4.0,
+      color: CompassColors.errorRed,
+      semanticLabel: 'Delete saved connection',
+    );
+
     return Container(
       margin: const EdgeInsets.only(bottom: 6.0),
       padding: const EdgeInsets.all(10.0),
@@ -1395,157 +1665,117 @@ class _ConnectionModalState extends State<ConnectionModal> {
           width: 1.0,
         ),
       ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Expanded(
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: profile.legacy || _isConnecting
-                  ? null
-                  : () => _attemptConnect(profile),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    profile.name,
-                    style: CompassTypography.header(color: _theme.textPrimary),
-                  ),
-                  const SizedBox(height: 2.0),
-                  Row(
-                    children: [
-                      if (!profile.legacy) ...[
-                        Semantics(
-                          label: profile.dialect.iconSemanticLabel,
-                          image: true,
-                          child: CompassSvg(
-                            svgString: profile.dialect.iconSvg,
-                            size: 12.0,
-                            color: _theme.textMuted,
-                          ),
-                        ),
-                        const SizedBox(width: 5.0),
-                      ],
-                      Expanded(
-                        child: Text(
-                          profile.legacy
-                              ? 'UNSUPPORTED — legacy profile'
-                              : '${profile.dialect.label} · ${profile.uri}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: CompassTypography.monoSmall(
-                            color: _theme.textMuted,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(width: 4.0),
-          GestureDetector(
-            onTap: profile.legacy || _isConnecting
-                ? null
-                : () => _attemptConnect(profile),
-            child: Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 10.0,
-                vertical: 5.0,
-              ),
-              decoration: BoxDecoration(
-                color: _theme.bgPanel,
-                borderRadius: BorderRadius.circular(4.0),
-                border: Border.all(color: _theme.border, width: 1.0),
-              ),
-              child: Text(
-                'Connect',
-                style: CompassTypography.caption(
-                  color: profile.legacy ? _theme.textMuted : _theme.accent,
+      // On a phone the name, the Connect chip and two icon buttons cannot share
+      // 232 px: the actions move to their own right-aligned row.
+      child: _compact
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                info,
+                const SizedBox(height: 4.0),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    connectChip,
+                    const SizedBox(width: 4.0),
+                    editButton,
+                    const SizedBox(width: 2.0),
+                    deleteButton,
+                  ],
                 ),
-              ),
+              ],
+            )
+          : Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(child: info),
+                const SizedBox(width: 4.0),
+                connectChip,
+                const SizedBox(width: 8.0),
+                editButton,
+                const SizedBox(width: 6.0),
+                deleteButton,
+              ],
             ),
-          ),
-          const SizedBox(width: 8.0),
-          CompassIconButton(
-            svgString: CompassSvgIcons.pencil,
-            onTap: profile.legacy || _isConnecting
-                ? null
-                : () => _startEditing(profile),
-            size: 13.0,
-            padding: 4.0,
-            color: isEditing ? _theme.accent : _theme.textMuted,
-            semanticLabel: 'Edit saved connection',
-          ),
-          const SizedBox(width: 6.0),
-          CompassIconButton(
-            svgString: CompassSvgIcons.trash,
-            onTap: () => widget.onDeleteConnection(profile.id),
-            size: 14.0,
-            padding: 4.0,
-            color: CompassColors.errorRed,
-            semanticLabel: 'Delete saved connection',
-          ),
-        ],
-      ),
     );
   }
 
   Widget _buildFooter() {
     final busy = _isConnecting || _isTesting;
+    final compact = _compact;
+    final signature = Text(
+      'Rusa SQL — a SQL database client',
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: CompassTypography.caption(color: _theme.textMuted),
+    );
+
+    final cancel = CompassSecondaryButton(
+      label: 'Cancel',
+      onTap: _isConnecting ? null : _cancel,
+      fullWidth: compact,
+    );
+    final test = CompassSecondaryButton(
+      label: _isTesting ? 'Testing…' : 'Test',
+      onTap: busy ? null : _testConnection,
+      fullWidth: compact,
+    );
+    final save = CompassSecondaryButton(
+      label: _editingId != null ? 'Update & Connect' : 'Save & Connect',
+      onTap: _isConnecting ? null : _saveAndConnect,
+      fullWidth: compact,
+    );
+    final connect = CompassPrimaryButton(
+      label: _isConnecting ? 'Connecting…' : 'Connect',
+      onTap: _isConnecting ? null : _connect,
+      fullWidth: compact,
+    );
+
     return Container(
-      padding: const EdgeInsets.fromLTRB(20.0, 12.0, 20.0, 12.0),
+      padding: EdgeInsets.fromLTRB(
+        compact ? 16.0 : 20.0,
+        12.0,
+        compact ? 16.0 : 20.0,
+        12.0,
+      ),
       decoration: BoxDecoration(
         color: _theme.bgSubtle,
         border: Border(top: BorderSide(color: _theme.border, width: 1.0)),
       ),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final compact = constraints.maxWidth < 560.0;
-          final actions = Wrap(
-            alignment: WrapAlignment.end,
-            spacing: 8.0,
-            runSpacing: 8.0,
-            children: [
-              CompassSecondaryButton(
-                label: 'Cancel',
-                onTap: _isConnecting ? null : _cancel,
-              ),
-              CompassSecondaryButton(
-                label: _isTesting ? 'Testing…' : 'Test',
-                onTap: busy ? null : _testConnection,
-              ),
-              CompassSecondaryButton(
-                label:
-                    _editingId != null ? 'Update & Connect' : 'Save & Connect',
-                onTap: _isConnecting ? null : _saveAndConnect,
-              ),
-              CompassPrimaryButton(
-                label: _isConnecting ? 'Connecting…' : 'Connect',
-                onTap: _isConnecting ? null : _connect,
-              ),
-            ],
-          );
-          final signature = Text(
-            'Rusa SQL — a SQL database client',
-            style: CompassTypography.caption(color: _theme.textMuted),
-          );
-          if (compact) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [signature, const SizedBox(height: 8.0), actions],
-            );
-          }
-          return Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              signature,
-              const SizedBox(width: 12.0),
-              Flexible(child: actions),
-            ],
-          );
-        },
+      // The signature and the actions cannot share 520 px (the primary used to
+      // wrap onto its own line underneath), so the caption sits above the
+      // action row at every width.
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          signature,
+          const SizedBox(height: 8.0),
+          if (compact) ...[
+            _footerRow(cancel, test),
+            const SizedBox(height: 8.0),
+            _footerRow(save, connect),
+          ] else
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 8.0,
+              runSpacing: 8.0,
+              children: [cancel, test, save, connect],
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// One row of the phone action grid: two equally wide, equally tall buttons.
+  Widget _footerRow(Widget left, Widget right) {
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(child: left),
+          const SizedBox(width: 8.0),
+          Expanded(child: right),
+        ],
       ),
     );
   }

@@ -10,6 +10,7 @@ the patterns below when adding or updating tests.
 | `test/sql_ddl_test.dart` | unit tests for the Show DDL scripts (table + view) |
 | `test/compass_density_test.dart` | unit tests for the desktop/touch density profiles |
 | `test/json_auto_indent_formatter_test.dart` | unit tests for the JSON auto-indent formatter used by editors |
+| `test/export_share_test.dart` | unit tests for the mobile export path (`exportUsesShareSheet`, cache file per export, share seam) |
 
 The Mongo-specific parser/interpreter tests were removed, as were the docked SQL prompt
 (`CompassTerminal`) and its interpreter/completer tests — that feature was replaced by the
@@ -203,4 +204,6 @@ the full `CompassApp` (which includes it via `main()`'s wrapper).
 - The custom copy/paste menu is inserted into the root `Overlay`; a widget pumped in isolation
   without an `Overlay` ancestor will throw when the menu tries to open.
 - Mobile regressions use a 320–360 px surface and check that the table/structure/index views,
-  action sheet, connection-modal footer and export cards do not overflow.
+  action sheet, connection-modal footer (equal dialect tiles and the 2×2 action grid) and export
+  cards do not overflow. The connection modal's phone layout is pinned by asserting the tile and
+  footer-button rectangles (`getRect`), not just that the widgets exist.

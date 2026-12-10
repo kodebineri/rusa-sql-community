@@ -60,6 +60,37 @@ String sqlIdentifier(String name, SqlDialect dialect) {
       : '"${name.replaceAll('"', '""')}"';
 }
 
+/// `SELECT * FROM …` for every row of a table, keeping the Rows view's filter
+/// and sort so "export everything" means every row the user is looking at.
+///
+/// No `LIMIT`/`OFFSET` is added: the caller wants the whole result. The table
+/// is qualified the way each dialect expects — PostgreSQL resolves the schema
+/// inside the connected database, MySQL's database is its schema, and SQL
+/// Server needs all three parts.
+String buildSelectAllSql({
+  required SqlDialect dialect,
+  required String database,
+  required String schema,
+  required String table,
+  String where = '',
+  String orderBy = '',
+}) {
+  final target = switch (dialect) {
+    SqlDialect.postgres =>
+      '${sqlIdentifier(schema, dialect)}.${sqlIdentifier(table, dialect)}',
+    SqlDialect.mysql =>
+      '${sqlIdentifier(database, dialect)}.${sqlIdentifier(table, dialect)}',
+    SqlDialect.sqlServer => '${sqlIdentifier(database, dialect)}.'
+        '${sqlIdentifier(schema, dialect)}.${sqlIdentifier(table, dialect)}',
+  };
+  final buffer = StringBuffer('SELECT * FROM $target');
+  final filter = where.trim();
+  if (filter.isNotEmpty) buffer.write(' WHERE $filter');
+  final order = orderBy.trim();
+  if (order.isNotEmpty) buffer.write(' ORDER BY $order');
+  return buffer.toString();
+}
+
 /// Renders [value] as a SQL literal for [dialect].
 String sqlLiteral(Object? value, {SqlDialect dialect = SqlDialect.postgres}) {
   if (value is bool && dialect == SqlDialect.sqlServer) {

@@ -311,7 +311,9 @@ the bullet.
 - Make the Data safety answers match `PRIVACY.md`: no collection, no sharing, no analytics,
   no ads, no account.
 - Upload the 512 × 512 Play icon separately — `flutter_launcher_icons` only generates the
-  in-app launcher assets.
+  in-app launcher assets. Export it from `assets/icon/android_legacy.png` (the deer the launcher
+  shows on Android 8+) rather than the raw poster `assets/icon/icon.png`, so the store listing and
+  the installed icon are the same mark.
 - Test each build on the **Internal testing** track (first-run tour, connection flow,
   phone/tablet layouts) before promoting it to production.
 - Verify the package name stays `com.kodebineri.rusasql`; it cannot change after the first

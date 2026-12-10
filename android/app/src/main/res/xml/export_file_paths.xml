@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Content-URI roots the export share sheet can read.
+     Streamed exports land in <cache>/rusa_export/<stamp>/ and are shared from
+     there, so the receiver reads the file the app already wrote instead of a
+     second copy (share_plus copies anything outside its own cache folder). -->
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <cache-path name="rusa_exports" path="rusa_export/" />
+</paths>

@@ -10,7 +10,6 @@ import '../../theme/compass_typography.dart';
 import '../../utils/sql_duration.dart';
 import '../../utils/sql_formatter.dart';
 import '../../utils/sql_syntax_text_controller.dart';
-import '../compass_hover.dart';
 import '../compass_icon_button.dart';
 import '../modals/compass_modal.dart';
 import 'tab_status_views.dart';
@@ -256,45 +255,96 @@ class _SqlQueryViewState extends State<SqlQueryView> {
                   ),
                 ],
               );
-              final actions = Wrap(
-                spacing: 8.0,
-                runSpacing: 8.0,
-                children: [
+              final compact = constraints.maxWidth < 640.0;
+              // Actions. On a phone the row of natural-width buttons wrapped
+              // into two ragged, left-aligned runs with Run stranded mid-line,
+              // so the compact layout is a 2×2 grid of equal widths: labels are
+              // centred, both rows share the same edges, and Run sits in the
+              // primary (bottom-right) cell. Icons are dropped there — a
+              // 44 dp-tall cell leaves no room for a glyph plus a label — and
+              // "Export Result" shortens to "Export" so the label is not
+              // ellipsized at the largest OS text scale.
+              Widget secondary(
+                      String label, String icon, VoidCallback? onTap) =>
                   CompassSecondaryButton(
-                    label: 'Auto Format',
-                    iconSvg: CompassSvgIcons.sliders,
-                    onTap: _isRunning || _controller.text.trim().isEmpty
-                        ? null
-                        : _formatSql,
-                  ),
-                  CompassSecondaryButton(
-                    label: _copied ? 'Copied' : 'Copy SQL',
-                    iconSvg:
-                        _copied ? CompassSvgIcons.check : CompassSvgIcons.copy,
-                    onTap: _copySql,
-                  ),
-                  if (widget.onExportResult != null)
-                    CompassSecondaryButton(
-                      label: 'Export Result',
-                      iconSvg: CompassSvgIcons.download,
-                      onTap: _result == null
+                    label: label,
+                    iconSvg: compact ? null : icon,
+                    onTap: onTap,
+                    fullWidth: compact,
+                  );
+
+              final autoFormat = secondary(
+                'Auto Format',
+                CompassSvgIcons.sliders,
+                _isRunning || _controller.text.trim().isEmpty
+                    ? null
+                    : _formatSql,
+              );
+              final copySql = secondary(
+                _copied ? 'Copied' : 'Copy SQL',
+                _copied ? CompassSvgIcons.check : CompassSvgIcons.copy,
+                _copySql,
+              );
+              final export = widget.onExportResult == null
+                  ? null
+                  : secondary(
+                      compact ? 'Export' : 'Export Result',
+                      CompassSvgIcons.download,
+                      _result == null
                           ? null
                           : () => widget.onExportResult!(_result!),
-                    ),
-                  _buildRunButton(),
-                ],
+                    );
+              final run = CompassPrimaryButton(
+                label: _isRunning ? 'Running…' : 'Run',
+                iconSvg: CompassSvgIcons.play,
+                onTap: _isRunning ? null : _run,
+                fullWidth: compact,
               );
-              if (constraints.maxWidth < 640.0) {
+
+              if (compact) {
+                final buttons = <Widget>[
+                  autoFormat,
+                  copySql,
+                  if (export != null) export,
+                  run,
+                ];
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [title, const SizedBox(height: 10.0), actions],
+                  children: [
+                    title,
+                    const SizedBox(height: 10.0),
+                    for (var i = 0; i < buttons.length; i += 2) ...[
+                      if (i > 0) const SizedBox(height: 8.0),
+                      IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(child: buttons[i]),
+                            if (i + 1 < buttons.length) ...[
+                              const SizedBox(width: 8.0),
+                              Expanded(child: buttons[i + 1]),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
                 );
               }
               return Row(
                 children: [
                   Expanded(child: title),
                   const SizedBox(width: 12.0),
-                  actions,
+                  Wrap(
+                    spacing: 8.0,
+                    runSpacing: 8.0,
+                    children: [
+                      autoFormat,
+                      copySql,
+                      if (export != null) export,
+                      run,
+                    ],
+                  ),
                 ],
               );
             },
@@ -331,88 +381,104 @@ class _SqlQueryViewState extends State<SqlQueryView> {
   /// without a table being open.
   Widget _buildDatabasePicker() {
     final density = CompassDensity.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Text(
-              'Database',
-              style: CompassTypography.monoSmall(color: _theme.textMuted),
-            ),
-            const SizedBox(width: 8.0),
-            GestureDetector(
-              key: const Key('sql-database-dropdown'),
-              behavior: HitTestBehavior.opaque,
-              onTap: () => setState(() => _databaseOpen = !_databaseOpen),
-              child: Container(
-                constraints: BoxConstraints(minHeight: density.minTapTarget),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0),
-                decoration: BoxDecoration(
-                  color: _theme.bgInput,
-                  borderRadius: BorderRadius.circular(6.0),
-                  border: Border.all(
-                    color: _databaseOpen ? _theme.accent : _theme.border,
-                    width: 1.0,
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    CompassSvg(
-                      svgString: CompassSvgIcons.database,
-                      size: 12.0,
-                      color: _theme.accent,
-                    ),
-                    const SizedBox(width: 6.0),
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 220.0),
-                      child: Text(
-                        widget.db.isEmpty ? 'Select database' : widget.db,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: CompassTypography.monoMedium(
-                          color: _theme.textPrimary,
-                          size: 11.0,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 6.0),
-                    CompassSvg(
-                      svgString: _databaseOpen
-                          ? CompassSvgIcons.chevronUp
-                          : CompassSvgIcons.chevronDown,
-                      size: 11.0,
-                      color: _theme.textMuted,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-        if (_databaseOpen) ...[
-          const SizedBox(height: 6.0),
-          Container(
-            constraints: BoxConstraints(maxHeight: density.minTapTarget * 5.0),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // On a phone the selector spans the card under its label, so it lines up
+        // with the action grid above; on a wider card it stays an inline pill.
+        final compact = constraints.maxWidth < 640.0;
+        final label = Text(
+          'Database',
+          style: CompassTypography.monoSmall(color: _theme.textMuted),
+        );
+        final name = Text(
+          widget.db.isEmpty ? 'Select database' : widget.db,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: CompassTypography.monoMedium(
+            color: _theme.textPrimary,
+            size: 11.0,
+          ),
+        );
+        final selector = GestureDetector(
+          key: const Key('sql-database-dropdown'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () => setState(() => _databaseOpen = !_databaseOpen),
+          child: Container(
+            constraints: BoxConstraints(minHeight: density.minTapTarget),
+            padding:
+                const EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0),
             decoration: BoxDecoration(
-              color: _theme.bgSubtle,
+              color: _theme.bgInput,
               borderRadius: BorderRadius.circular(6.0),
-              border: Border.all(color: _theme.border, width: 1.0),
-            ),
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final name in widget.databases)
-                    _buildDatabaseOption(name, density),
-                ],
+              border: Border.all(
+                color: _databaseOpen ? _theme.accent : _theme.border,
+                width: 1.0,
               ),
+            ),
+            child: Row(
+              mainAxisSize: compact ? MainAxisSize.max : MainAxisSize.min,
+              children: [
+                CompassSvg(
+                  svgString: CompassSvgIcons.database,
+                  size: 12.0,
+                  color: _theme.accent,
+                ),
+                const SizedBox(width: 6.0),
+                if (compact)
+                  Expanded(child: name)
+                else
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 220.0),
+                    child: name,
+                  ),
+                const SizedBox(width: 6.0),
+                CompassSvg(
+                  svgString: _databaseOpen
+                      ? CompassSvgIcons.chevronUp
+                      : CompassSvgIcons.chevronDown,
+                  size: 11.0,
+                  color: _theme.textMuted,
+                ),
+              ],
             ),
           ),
-        ],
-      ],
+        );
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (compact) ...[
+              label,
+              const SizedBox(height: 4.0),
+              selector,
+            ] else
+              Row(
+                children: [label, const SizedBox(width: 8.0), selector],
+              ),
+            if (_databaseOpen) ...[
+              const SizedBox(height: 6.0),
+              Container(
+                constraints:
+                    BoxConstraints(maxHeight: density.minTapTarget * 5.0),
+                decoration: BoxDecoration(
+                  color: _theme.bgSubtle,
+                  borderRadius: BorderRadius.circular(6.0),
+                  border: Border.all(color: _theme.border, width: 1.0),
+                ),
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final name in widget.databases)
+                        _buildDatabaseOption(name, density),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ],
+        );
+      },
     );
   }
 
@@ -451,43 +517,6 @@ class _SqlQueryViewState extends State<SqlQueryView> {
                 color: _theme.accent,
               ),
           ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildRunButton() {
-    final density = CompassDensity.of(context);
-    return ConstrainedBox(
-      constraints: BoxConstraints(minHeight: density.minTapTarget),
-      child: CompassHover(
-        onTap: _isRunning ? null : () => _run(),
-        semanticLabel: 'Run SQL',
-        builder: (hovered) => Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 7.0),
-          decoration: BoxDecoration(
-            color: _isRunning
-                ? _theme.greenBadgeBg
-                : (hovered ? _theme.accentHover : _theme.accent),
-            borderRadius: BorderRadius.circular(6.0),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              CompassSvg(
-                svgString: CompassSvgIcons.play,
-                size: 13.0,
-                color: _isRunning ? _theme.textMuted : _theme.onAccent,
-              ),
-              const SizedBox(width: 6.0),
-              Text(
-                _isRunning ? 'Running...' : 'Run',
-                style: CompassTypography.header(
-                  color: _isRunning ? _theme.textMuted : _theme.onAccent,
-                ),
-              ),
-            ],
-          ),
         ),
       ),
     );

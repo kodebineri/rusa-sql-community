@@ -10,7 +10,9 @@ import 'compass_modal.dart';
 ///
 /// "Current page" exports the rows already in the grid; "Everything" runs the
 /// statement again without the per-page cap, which can be slow for a complex
-/// query — hence the progress bar while it runs.
+/// query — hence the progress bar while it runs. The Rows view uses the same
+/// dialog, where "everything" means every row of the table that matches the
+/// current filter.
 class ExportScopeModal extends StatelessWidget {
   final bool isOpen;
   final VoidCallback onClose;
@@ -29,6 +31,10 @@ class ExportScopeModal extends StatelessWidget {
   final bool isRunning;
   final String? error;
 
+  /// True when the choice was opened from the Rows view of a table, which
+  /// changes the wording (a table and its filter, not a statement).
+  final bool rowsView;
+
   final VoidCallback onExportPage;
   final VoidCallback onExportAll;
 
@@ -44,6 +50,7 @@ class ExportScopeModal extends StatelessWidget {
     this.totalIsExact = true,
     this.isRunning = false,
     this.error,
+    this.rowsView = false,
   });
 
   @override
@@ -56,7 +63,7 @@ class ExportScopeModal extends StatelessWidget {
       onBackdropTap: isRunning ? null : onClose,
       children: [
         CompassModalHeader(
-          title: 'Export Result',
+          title: rowsView ? 'Export Rows' : 'Export Result',
           subtitle: '$pageRowCount rows in the current page',
           iconSvg: CompassSvgIcons.download,
           onClose: isRunning ? null : onClose,
@@ -68,9 +75,11 @@ class ExportScopeModal extends StatelessWidget {
           theme: theme,
           key: const Key('export-scope-page'),
           title: 'Current page',
-          description:
-              'Only the $pageRowCount rows shown in the result grid. Fast and '
-              'bounded by the page size.',
+          description: rowsView
+              ? 'Only the $pageRowCount rows shown in the table. Fast and '
+                  'bounded by the page size.'
+              : 'Only the $pageRowCount rows shown in the result grid. Fast and '
+                  'bounded by the page size.',
           iconSvg: CompassSvgIcons.table,
           onTap: isRunning ? null : onExportPage,
         ),
@@ -79,10 +88,15 @@ class ExportScopeModal extends StatelessWidget {
           theme: theme,
           key: const Key('export-scope-all'),
           title: 'Everything',
-          description: canExportAll
-              ? 'Re-run the statement without the page cap ($totalLabel rows). '
-                  'A complex query can take a while.'
-              : 'Run the statement first to export every row.',
+          description: !canExportAll
+              ? (rowsView
+                  ? 'Open a table first to export every row.'
+                  : 'Run the statement first to export every row.')
+              : rowsView
+                  ? 'Read every row that matches the current filter '
+                      '($totalLabel rows). A large table can take a while.'
+                  : 'Re-run the statement without the page cap ($totalLabel '
+                      'rows). A complex query can take a while.',
           iconSvg: CompassSvgIcons.database,
           onTap: isRunning || !canExportAll ? null : onExportAll,
         ),
@@ -94,7 +108,9 @@ class ExportScopeModal extends StatelessWidget {
           ),
           const SizedBox(height: 8.0),
           Text(
-            'Running the statement without the page cap…',
+            rowsView
+                ? 'Reading every matching row…'
+                : 'Running the statement without the page cap…',
             style: CompassTypography.caption(color: theme.textMuted),
           ),
         ],

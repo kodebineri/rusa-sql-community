@@ -90,6 +90,56 @@ void main() {
     },
   );
 
+  test('executeSql result columns follow the SELECT projection', () async {
+    final result = await databaseEngine.executeSql(
+      'SELECT title, author, published_year, rating FROM books '
+      'WHERE rating >= 4.5 ORDER BY rating DESC',
+      db: 'library',
+      schema: 'public',
+    );
+
+    // The grid renders `result.columns`, so an unselected column (the primary
+    // key, here) must not appear as an all-NULL column.
+    expect(result.columns.map((column) => column.name).toList(), <String>[
+      'title',
+      'author',
+      'published_year',
+      'rating',
+    ]);
+    expect(result.columns.first.type, 'TEXT');
+    expect(result.columns.last.type, 'NUMERIC');
+    for (final row in result.rows) {
+      expect(row.data.keys, isNot(contains('id')));
+    }
+
+    final wildcard = await databaseEngine.executeSql(
+      'SELECT * FROM books',
+      db: 'library',
+      schema: 'public',
+    );
+    expect(
+      wildcard.columns.map((column) => column.name).toList(),
+      databaseEngine
+          .getTable('library', 'public', 'books')!
+          .columns
+          .map((column) => column.name)
+          .toList(),
+    );
+  });
+
+  test('executeSql honours bare and AS column aliases', () async {
+    final result = await databaseEngine.executeSql(
+      'SELECT title AS book, rating score FROM books',
+      db: 'library',
+      schema: 'public',
+    );
+
+    expect(result.columns.map((column) => column.name).toList(),
+        <String>['book', 'score']);
+    expect(result.rows.first.data['book'], isNotNull);
+    expect(result.rows.first.data['score'], isNotNull);
+  });
+
   test('executeSql pages through capped Query tab results', () async {
     await databaseEngine.createTable('library', 'public', 'large');
     final table = databaseEngine.getTable('library', 'public', 'large')!;

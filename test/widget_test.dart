@@ -20,6 +20,7 @@ import 'package:rusa_sql/icons/compass_svg_icons.dart';
 import 'package:rusa_sql/models/sql_models.dart';
 import 'package:rusa_sql/services/app_preferences.dart';
 import 'package:rusa_sql/services/database_engine.dart';
+import 'package:rusa_sql/services/export_share.dart';
 import 'package:rusa_sql/services/sql_engine.dart';
 import 'package:rusa_sql/theme/compass_density.dart';
 import 'package:rusa_sql/theme/compass_theme.dart';
@@ -35,6 +36,7 @@ import 'package:rusa_sql/widgets/compass_query_bar.dart';
 import 'package:rusa_sql/widgets/compass_selectable_text.dart';
 import 'package:rusa_sql/widgets/compass_sidebar.dart';
 import 'package:rusa_sql/widgets/compass_text_menu.dart';
+import 'package:rusa_sql/widgets/compass_hover.dart';
 import 'package:rusa_sql/widgets/modals/about_modal.dart';
 import 'package:rusa_sql/widgets/modals/compass_action_sheet.dart';
 import 'package:rusa_sql/widgets/modals/compass_modal.dart';
@@ -117,6 +119,8 @@ Widget isolatedFrame(
   required Size size,
   bool scrollable = true,
   bool positioned = false,
+  EdgeInsets viewInsets = EdgeInsets.zero,
+  double textScale = 1.0,
 }) {
   return Directionality(
     textDirection: TextDirection.ltr,
@@ -127,7 +131,11 @@ Widget isolatedFrame(
             width: size.width,
             touchDevice: true,
             child: MediaQuery(
-              data: MediaQueryData(size: size),
+              data: MediaQueryData(
+                size: size,
+                viewInsets: viewInsets,
+                textScaler: TextScaler.linear(textScale),
+              ),
               child: CompassTheme(
                 variant: CompassThemeVariant.defaultVariant,
                 child: Stack(
@@ -612,7 +620,8 @@ void main() {
     expect(fields.length, table.columns.length);
   });
 
-  testWidgets('Insert Row renders a form field per table column', (tester) async {
+  testWidgets('Insert Row renders a form field per table column',
+      (tester) async {
     desktopSurface(tester);
     await pumpApp(tester);
     await closeConnectionPopup(tester);
@@ -695,11 +704,13 @@ void main() {
     await pumpFrame(tester);
 
     await tester.tap(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget is CompassIconButton &&
-            widget.semanticLabel == 'Edit row',
-      ).first,
+      find
+          .byWidgetPredicate(
+            (widget) =>
+                widget is CompassIconButton &&
+                widget.semanticLabel == 'Edit row',
+          )
+          .first,
     );
     await pumpFrame(tester);
 
@@ -737,9 +748,9 @@ void main() {
     final cityIndex = table.columns.indexWhere((c) => c.name == 'city');
     await tester.enterText(
       find.descendant(of: modal, matching: find.byType(EditableText)).at(
-        // Field order follows the column order, offset by the JSON-free form.
-        cityIndex,
-      ),
+            // Field order follows the column order, offset by the JSON-free form.
+            cityIndex,
+          ),
       'Rotterdam',
     );
     await pumpFrame(tester);
@@ -755,7 +766,8 @@ void main() {
     expect(table.rows, hasLength(50));
   });
 
-  testWidgets('edit form distinguishes NULL from an empty value', (tester) async {
+  testWidgets('edit form distinguishes NULL from an empty value',
+      (tester) async {
     desktopSurface(tester);
     await pumpApp(tester);
     await closeConnectionPopup(tester);
@@ -776,11 +788,13 @@ void main() {
     await tester.tap(find.text('publishers').first);
     await pumpFrame(tester);
     await tester.tap(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget is CompassIconButton &&
-            widget.semanticLabel == 'Edit row',
-      ).first,
+      find
+          .byWidgetPredicate(
+            (widget) =>
+                widget is CompassIconButton &&
+                widget.semanticLabel == 'Edit row',
+          )
+          .first,
     );
     await pumpFrame(tester);
 
@@ -805,8 +819,8 @@ void main() {
     const notesIndex = 5; // id, name, city, country, founded_year, notes
     await tester.enterText(
       find.descendant(of: modal, matching: find.byType(EditableText)).at(
-        notesIndex,
-      ),
+            notesIndex,
+          ),
       '',
     );
     await pumpFrame(tester);
@@ -822,11 +836,13 @@ void main() {
 
     // Setting NULL explicitly writes NULL back.
     await tester.tap(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget is CompassIconButton &&
-            widget.semanticLabel == 'Edit row',
-      ).first,
+      find
+          .byWidgetPredicate(
+            (widget) =>
+                widget is CompassIconButton &&
+                widget.semanticLabel == 'Edit row',
+          )
+          .first,
     );
     await pumpFrame(tester);
     final nullToggle = find.descendant(of: modal, matching: find.text('NULL'));
@@ -894,9 +910,8 @@ void main() {
         table.columns.indexWhere((column) => column.name == 'published_year');
     expect(index, greaterThanOrEqualTo(0));
 
-    Finder fieldAt(int i) => find
-        .descendant(of: modal, matching: find.byType(EditableText))
-        .at(i);
+    Finder fieldAt(int i) =>
+        find.descendant(of: modal, matching: find.byType(EditableText)).at(i);
 
     // A number is accepted: no error styling and no inline message.
     await tester.enterText(fieldAt(index), '2026');
@@ -916,10 +931,12 @@ void main() {
     // The field also shows the error status icon, and the input border turns
     // red, so the problem is visible without reading the message.
     final invalidField = tester.widget<CompassInput>(
-      find.descendant(
-        of: modal,
-        matching: find.byType(CompassInput),
-      ).at(index),
+      find
+          .descendant(
+            of: modal,
+            matching: find.byType(CompassInput),
+          )
+          .at(index),
     );
     expect(invalidField.hasError, isTrue);
     expect(
@@ -1197,6 +1214,113 @@ void main() {
       'where rating > 4\n'
       '  and copies > 0',
     );
+  });
+
+  testWidgets('phone-width SQL toolbar lays its actions out as a 2x2 grid', (
+    tester,
+  ) async {
+    const size = Size(360.0, 800.0);
+    phoneSurface(tester, size);
+
+    await tester.pumpWidget(
+      isolatedFrame(
+        SqlQueryView(
+          db: 'library',
+          schema: 'public',
+          table: 'books',
+          initialSql: 'SELECT * FROM books;',
+          databases: const <String>['library', 'social_networks'],
+          onSelectDatabase: (_) {},
+          onResult: (_, __, ___) {},
+          onExportResult: (_) {},
+        ),
+        size: size,
+      ),
+    );
+    await pumpFrame(tester);
+    expect(tester.takeException(), isNull);
+
+    final autoFormat = tester.getRect(
+      find.widgetWithText(CompassSecondaryButton, 'Auto Format'),
+    );
+    final copySql = tester.getRect(
+      find.widgetWithText(CompassSecondaryButton, 'Copy SQL'),
+    );
+    // The compact label is shortened so it can't be ellipsized at large OS text
+    // scales; the desktop row keeps "Export Result".
+    final export = tester.getRect(
+      find.widgetWithText(CompassSecondaryButton, 'Export'),
+    );
+    final run = tester.getRect(
+      find.widgetWithText(CompassPrimaryButton, 'Run'),
+    );
+
+    // Row 1: Auto Format | Copy SQL. Row 2: Export | Run.
+    expect(copySql.top, closeTo(autoFormat.top, 0.5));
+    expect(copySql.width, closeTo(autoFormat.width, 0.5));
+    expect(export.top, greaterThanOrEqualTo(autoFormat.bottom));
+    expect(run.top, closeTo(export.top, 0.5));
+    expect(run.width, closeTo(export.width, 0.5));
+    expect(run.height, closeTo(export.height, 0.5));
+
+    // Both rows share the same edges instead of wrapping ragged, and stay
+    // inside the card.
+    expect(export.left, closeTo(autoFormat.left, 0.5));
+    expect(run.right, closeTo(copySql.right, 0.5));
+    expect(autoFormat.left, greaterThanOrEqualTo(12.0));
+    expect(run.right, lessThanOrEqualTo(size.width - 12.0));
+
+    // Primary action and finger-sized targets.
+    expect(run.height, greaterThanOrEqualTo(44.0));
+    expect(autoFormat.height, greaterThanOrEqualTo(44.0));
+  });
+
+  testWidgets('rows view export asks for the current page or every row', (
+    tester,
+  ) async {
+    desktopSurface(tester);
+    await pumpApp(tester);
+    await closeConnectionPopup(tester);
+
+    // The boot tab opens library.public.books: 50 rows, 20 per page.
+    expect(find.text('1 \u2013 20 of 50'), findsOneWidget);
+
+    await tester.tap(find.text('Export'));
+    await pumpFrame(tester);
+
+    expect(find.text('Export Rows'), findsOneWidget);
+    expect(find.byKey(const Key('export-scope-page')), findsOneWidget);
+    expect(find.byKey(const Key('export-scope-all')), findsOneWidget);
+    expect(find.textContaining('shown in the table'), findsOneWidget);
+
+    // Current page exports the 20 rows in the grid, not the whole table.
+    await tester.tap(find.byKey(const Key('export-scope-page')));
+    await pumpFrame(tester);
+    expect(
+      find.text('Will export the 20 currently matched rows.'),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Export Table "books" (current page)'),
+      findsOneWidget,
+    );
+    await tester.tap(find.widgetWithText(CompassSecondaryButton, 'Cancel'));
+    await pumpFrame(tester);
+
+    // Everything reads the whole table (the scope dialog says how many).
+    await tester.tap(find.text('Export'));
+    await pumpFrame(tester);
+    await tester.tap(find.byKey(const Key('export-scope-all')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Will export the 50 currently matched rows.'),
+      findsOneWidget,
+    );
+    expect(find.text('Export Table "books" (all rows)'), findsOneWidget);
+
+    // A table export keeps the real table name, so SQL inserts target it.
+    expect(find.textContaining('query_result'), findsNothing);
   });
 
   testWidgets('query tab pages through rows without loading the whole result', (
@@ -2340,6 +2464,243 @@ void main() {
     },
   );
 
+  testWidgets(
+    'phone-width connection modal aligns the dialect tiles and action grid',
+    (tester) async {
+      const size = Size(320.0, 800.0);
+      phoneSurface(tester, size);
+      final saved = SqlConnectionProfile.parse(
+        'postgresql://me@localhost:5432/app',
+        id: 'p1',
+        name: 'App DB',
+      );
+      await tester.pumpWidget(
+        isolatedFrame(
+          ConnectionModal(
+            isOpen: true,
+            onClose: () {},
+            savedConnections: <SqlConnectionProfile>[saved],
+            onConnect: (_) async => null,
+            onSaveConnection: (_) {},
+            onDeleteConnection: (_) {},
+            onConnectSampleData: () {},
+            onTestConnection: (_) async => null,
+          ),
+          size: size,
+          scrollable: false,
+          positioned: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      /// The nearest card around a label (the dialect tile).
+      Rect tile(String label) => tester.getRect(
+            find
+                .ancestor(
+                  of: find.text(label),
+                  matching: find.byType(Container),
+                )
+                .first,
+          );
+
+      // Database types: three equal tiles on one row, so the list no longer
+      // wraps into a ragged half-row on a 320 px phone.
+      final postgres = tile('PostgreSQL');
+      final mysql = tile('MySQL / MariaDB');
+      final sqlServer = tile('SQL Server');
+      for (final other in [mysql, sqlServer]) {
+        expect(other.top, postgres.top);
+        expect(other.width, closeTo(postgres.width, 0.5));
+        expect(other.height, closeTo(postgres.height, 0.5));
+      }
+      expect(mysql.left, greaterThan(postgres.right));
+      expect(sqlServer.left, greaterThan(mysql.right));
+
+      // Footer: Cancel | Test above Save & Connect | Connect, two equal columns.
+      final cancel = tester.getRect(
+        find.widgetWithText(CompassSecondaryButton, 'Cancel'),
+      );
+      final test = tester.getRect(
+        find.widgetWithText(CompassSecondaryButton, 'Test'),
+      );
+      final save = tester.getRect(
+        find.widgetWithText(CompassSecondaryButton, 'Save & Connect'),
+      );
+      final connect = tester.getRect(
+        find.widgetWithText(CompassPrimaryButton, 'Connect').last,
+      );
+      expect(test.top, closeTo(cancel.top, 0.5));
+      expect(test.height, closeTo(cancel.height, 0.5));
+      expect(test.left, greaterThan(cancel.right));
+      expect(test.width, closeTo(cancel.width, 0.5));
+
+      expect(connect.top, closeTo(save.top, 0.5));
+      expect(connect.height, closeTo(save.height, 0.5));
+      expect(connect.left, greaterThan(save.right));
+      expect(connect.width, closeTo(save.width, 0.5));
+
+      // Rows stack, and both rows share the same edges.
+      expect(save.top, greaterThanOrEqualTo(cancel.bottom));
+      expect(save.left, closeTo(cancel.left, 0.5));
+      expect(connect.right, closeTo(test.right, 0.5));
+
+      // The primary action is finger-sized.
+      expect(connect.height, greaterThanOrEqualTo(44.0));
+
+      // A saved profile puts its actions on their own row below the name.
+      final name = tester.getRect(find.text('App DB'));
+      final chipFinder = find.byWidgetPredicate(
+        (widget) =>
+            widget is CompassHover &&
+            widget.semanticLabel == 'Connect to App DB',
+      );
+      final chip = tester.getRect(chipFinder);
+      expect(chip.top, greaterThanOrEqualTo(name.bottom));
+      expect(chip.height, greaterThanOrEqualTo(44.0));
+
+      // Picking a dialect still works from the tile.
+      await tester.tap(find.text('SQL Server'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(
+        find.textContaining('integrated authentication is not supported'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'phone-width connection modal clears the on-screen keyboard',
+    (tester) async {
+      const size = Size(320.0, 800.0);
+      const keyboard = 300.0;
+      phoneSurface(tester, size);
+      await tester.pumpWidget(
+        isolatedFrame(
+          ConnectionModal(
+            isOpen: true,
+            onClose: () {},
+            savedConnections: const <SqlConnectionProfile>[],
+            onConnect: (_) async => null,
+            onSaveConnection: (_) {},
+            onDeleteConnection: (_) {},
+            onConnectSampleData: () {},
+          ),
+          size: size,
+          scrollable: false,
+          positioned: true,
+          viewInsets: const EdgeInsets.only(bottom: keyboard),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      // The sticky footer (and its Connect) stays above the keyboard instead of
+      // being covered by it.
+      final connect = tester.getRect(
+        find.widgetWithText(CompassPrimaryButton, 'Connect').last,
+      );
+      expect(connect.bottom, lessThanOrEqualTo(size.height - keyboard));
+      expect(connect.top, greaterThan(0.0));
+    },
+  );
+
+  testWidgets(
+    'phone-width connection modal survives the largest OS text scale',
+    (tester) async {
+      const size = Size(320.0, 800.0);
+      phoneSurface(tester, size);
+      await tester.pumpWidget(
+        isolatedFrame(
+          ConnectionModal(
+            isOpen: true,
+            onClose: () {},
+            savedConnections: const <SqlConnectionProfile>[],
+            onConnect: (_) async => null,
+            onSaveConnection: (_) {},
+            onDeleteConnection: (_) {},
+            onConnectSampleData: () {},
+          ),
+          size: size,
+          scrollable: false,
+          positioned: true,
+          textScale: 1.3,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.text('Advanced Connection Options'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('ssh-tunnel-toggle')),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.byKey(const Key('ssh-tunnel-toggle')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      // The action grid still fits the sheet.
+      final connect = tester.getRect(
+        find.widgetWithText(CompassPrimaryButton, 'Connect').last,
+      );
+      expect(connect.right, lessThanOrEqualTo(size.width));
+      expect(connect.height, greaterThanOrEqualTo(44.0));
+    },
+  );
+
+  testWidgets(
+    'phone-width advanced options stack their paired fields',
+    (tester) async {
+      const size = Size(320.0, 800.0);
+      phoneSurface(tester, size);
+      await tester.pumpWidget(
+        isolatedFrame(
+          ConnectionModal(
+            isOpen: true,
+            onClose: () {},
+            savedConnections: const <SqlConnectionProfile>[],
+            onConnect: (_) async => null,
+            onSaveConnection: (_) {},
+            onDeleteConnection: (_) {},
+            onConnectSampleData: () {},
+          ),
+          size: size,
+          scrollable: false,
+          positioned: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.text('Advanced Connection Options'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      // Host / Port and Username / Password each get the full row instead of
+      // half of a 320 px modal.
+      final host = tester.getRect(
+        find.widgetWithText(CompassFieldLabel, 'Host'),
+      );
+      final port = tester.getRect(
+        find.widgetWithText(CompassFieldLabel, 'Port'),
+      );
+      expect(port.top, greaterThan(host.bottom));
+      expect(port.left, closeTo(host.left, 0.5));
+
+      final username = tester.getRect(
+        find.widgetWithText(CompassFieldLabel, 'Username'),
+      );
+      final password = tester.getRect(
+        find.widgetWithText(CompassFieldLabel, 'Password'),
+      );
+      expect(password.top, greaterThan(username.bottom));
+      expect(password.left, closeTo(username.left, 0.5));
+    },
+  );
+
   testWidgets('connection modal cannot be dismissed mid-connect', (
     tester,
   ) async {
@@ -2569,6 +2930,72 @@ void main() {
       find.textContaining(RegExp(r'^Copied 50 rows to clipboard \(')),
       findsOneWidget,
     );
+  });
+
+  testWidgets('export download hands the file to the share sheet on phones', (
+    tester,
+  ) async {
+    debugForceShareSheet = true;
+    File? shared;
+    debugShareFileOverride = (File file, {String? subject}) async {
+      shared = file;
+    };
+    addTearDown(() {
+      debugForceShareSheet = false;
+      debugShareFileOverride = null;
+      shared?.parent.deleteSync(recursive: true);
+    });
+
+    final rows = <SqlRow>[
+      for (var i = 0; i < 5; i++)
+        SqlRow('r$i', <String, dynamic>{'id': 'r$i', 'title': 'Row $i'}),
+    ];
+    await tester.pumpWidget(
+      isolatedFrame(
+        ImportExportModal(
+          isOpen: true,
+          onClose: () {},
+          mode: ImportExportMode.export,
+          dbName: 'library',
+          schemaName: 'public',
+          tableName: 'books',
+          rows: rows,
+          onImportComplete: () {},
+        ),
+        size: const Size(1200.0, 900.0),
+        scrollable: false,
+        positioned: true,
+      ),
+    );
+    await pumpFrame(tester);
+
+    await tester.tap(
+      find.widgetWithText(CompassPrimaryButton, 'Download'),
+    );
+    // The export chain both yields on the test clock (`Future.delayed`) and
+    // does real file IO, so alternate pumping with a real event-loop turn.
+    for (var i = 0; i < 200 && shared == null; i++) {
+      await tester.pump(const Duration(milliseconds: 10));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 2)),
+      );
+    }
+    for (var i = 0; i < 100; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+      if (find.byKey(const Key('import-export-progress')).evaluate().isEmpty) {
+        break;
+      }
+    }
+
+    // No save dialog on Android/iOS: the export is written to a cache file and
+    // handed to the share sheet, so the "getSavePath has not been implemented"
+    // failure cannot happen.
+    expect(shared, isNotNull);
+    expect(shared!.readAsStringSync(), contains('"id": "r0"'));
+    expect(find.byKey(const Key('import-export-progress')), findsNothing);
+    expect(find.textContaining(RegExp(r'^Exported 5 rows \(')), findsOneWidget);
+    expect(find.textContaining('share sheet'), findsOneWidget);
+    expect(find.textContaining('Could not save file'), findsNothing);
   });
 
   testWidgets('phone action sheet is capped to the viewport height', (
@@ -2831,6 +3258,79 @@ void main() {
     // Function tabs have no section tabs.
     expect(find.text('Relations'), findsNothing);
     expect(find.text('Triggers'), findsNothing);
+
+    // Desktop keeps the compact one-line row: type on the right, no prefix.
+    final sidebar = find.byType(CompassSidebar);
+    expect(
+      find.descendant(of: sidebar, matching: find.text('trigger')),
+      findsWidgets,
+    );
+    expect(
+      find.descendant(of: sidebar, matching: find.text('returns trigger')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('phone-width sidebar gives function rows finger-sized rows', (
+    tester,
+  ) async {
+    // A 320 dp phone shows the drawer at 85 % of the viewport (272 dp).
+    const size = Size(272.0, 760.0);
+    phoneSurface(tester, size);
+    await databaseEngine.reload();
+
+    await tester.pumpWidget(
+      isolatedFrame(
+        CompassSidebar(
+          databases: databaseEngine.databases,
+          selectedDb: 'library',
+          selectedSchema: 'public',
+          selectedTable: 'books',
+          onOpenTable: (_, __, ___) {},
+          onOpenFunction: (_, __, ___) {},
+          onRefresh: () {},
+        ),
+        size: size,
+        scrollable: false,
+      ),
+    );
+    await pumpFrame(tester);
+
+    // The return type moves under the signature, so the signature gets the full
+    // row width instead of showing "search_books(ne…SETOF books".
+    expect(find.text('search_books(needle text)'), findsOneWidget);
+    expect(find.text('returns SETOF books'), findsOneWidget);
+    // Both sample databases are expanded, and both have a trigger function.
+    expect(find.text('returns trigger'), findsWidgets);
+    expect(find.text('SETOF books'), findsNothing);
+
+    Rect rowFor(String label) => tester.getRect(
+          find
+              .ancestor(
+                of: find.text(label),
+                matching: find.byType(CompassHover),
+              )
+              .first,
+        );
+
+    final first = rowFor('search_books(needle text)');
+    final second = rowFor('set_updated_at()');
+
+    // A finger-sized row like the table rows above it, with a visible gap
+    // between neighbours instead of the ~23 dp rows touching each other.
+    expect(first.height, greaterThanOrEqualTo(44.0));
+    expect(second.height, greaterThanOrEqualTo(44.0));
+    // `CompassHover` owns the row's margin, so compare the text blocks: the
+    // bottom line of one row and the signature of the next must be apart.
+    final firstBottom = tester.getRect(find.text('returns SETOF books')).bottom;
+    final secondTop = tester.getRect(find.text('set_updated_at()')).top;
+    expect(secondTop - firstBottom, greaterThanOrEqualTo(10.0));
+
+    // The type sits below the signature, not beside it.
+    final signature = tester.getRect(find.text('search_books(needle text)'));
+    final returns = tester.getRect(find.text('returns SETOF books'));
+    expect(returns.top, greaterThanOrEqualTo(signature.bottom));
+    expect(returns.left, closeTo(signature.left, 0.5));
   });
 
   testWidgets('Partitions tab lists the partitions of a table', (tester) async {
@@ -3014,7 +3514,8 @@ void main() {
       ),
     );
     expect(treeValue, findsOneWidget);
-    expect(tester.widget<EditableText>(treeValue).contextMenuBuilder, isNotNull);
+    expect(
+        tester.widget<EditableText>(treeValue).contextMenuBuilder, isNotNull);
 
     // The read-only JSON body is a selectable field too.
     await tester.tap(find.byKey(const ValueKey<String>('view-mode-json')));
@@ -3029,7 +3530,8 @@ void main() {
       ),
     );
     expect(jsonValue, findsOneWidget);
-    expect(tester.widget<EditableText>(jsonValue).contextMenuBuilder, isNotNull);
+    expect(
+        tester.widget<EditableText>(jsonValue).contextMenuBuilder, isNotNull);
 
     // Table cells are no longer plain, unselectable Text widgets either.
     await tester.tap(find.byKey(const ValueKey<String>('view-mode-table')));
@@ -3044,7 +3546,8 @@ void main() {
       ),
     );
     expect(tableValue, findsOneWidget);
-    expect(tester.widget<EditableText>(tableValue).contextMenuBuilder, isNotNull);
+    expect(
+        tester.widget<EditableText>(tableValue).contextMenuBuilder, isNotNull);
   });
 
   testWidgets('a selectable document value can be copied from the menu',
@@ -3058,8 +3561,8 @@ void main() {
       }
       return null;
     });
-    addTearDown(
-        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    addTearDown(() =>
+        messenger.setMockMethodCallHandler(SystemChannels.platform, null));
 
     await tester.pumpWidget(
       Directionality(
@@ -3216,7 +3719,8 @@ void main() {
     await tester.pump();
 
     final editable = find.byType(EditableText);
-    tester.state<EditableTextState>(editable)
+    tester
+        .state<EditableTextState>(editable)
         .selectAll(SelectionChangedCause.toolbar);
     await tester.pump();
     tester.state<EditableTextState>(editable).toggleToolbar();
@@ -3240,7 +3744,8 @@ void main() {
           matching: find.byType(CompositedTransformFollower),
         )
         .evaluate()
-        .map((element) => (element.widget as CompositedTransformFollower).offset)
+        .map(
+            (element) => (element.widget as CompositedTransformFollower).offset)
         // Flutter's own wrapper cancels the field position with a negative
         // offset; ours is the positive one.
         .firstWhere((offset) => offset.dx >= 0.0 && offset.dy >= 0.0);
