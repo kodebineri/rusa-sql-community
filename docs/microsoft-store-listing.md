@@ -24,8 +24,8 @@ The claim that works on Windows:
 > of your RAM.**
 
 It is credible because it is measurable and local. The Windows release bundle is
-**~29.85 MB** and idles at **~253 MB** working set, with a **~2.0 s** start to first window
-(measured 2026-11-12 against build `1.0.1+3` on one machine — see
+**~31.0 MB** and idles at **~234 MB** working set, with a **~0.9 s** warm start to first window
+(measured 2026-12-10 against build `1.0.2+6` on one machine — see
 `docs/performance-benchmarks.md`). That is the honest version of "fast", and it is the one
 thing a Store shopper can verify in ten seconds.
 

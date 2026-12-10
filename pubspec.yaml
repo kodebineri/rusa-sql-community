@@ -1,7 +1,7 @@
 name: rusa_sql
 description: "Rusa — an independent SQL database client for PostgreSQL, MySQL/MariaDB and SQL Server built with Flutter. Not affiliated with the PostgreSQL, MySQL/MariaDB or Microsoft SQL Server projects."
 publish_to: "none"
-version: 1.0.1+5
+version: 1.0.2+6
 
 environment:
   sdk: ^3.5.0
@@ -66,7 +66,7 @@ msix_config:
   publisher: CN=A7263C0B-A597-4550-97C7-CA920B38EE27
   # Derived from pubspec `version:` by the workflow (1.0.1 -> 1.0.1.0); the
   # fourth field is the Store revision and must stay 0 for new submissions.
-  msix_version: 1.0.1.0
+  msix_version: 1.0.2.0
   logo_path: assets/icon/icon.png
   # Database + SSH sockets (PostgreSQL/MySQL/SQL Server and jump hosts).
   capabilities: internetClient

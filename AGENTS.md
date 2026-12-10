@@ -223,7 +223,7 @@ in the repo — Flutter tooling only.
 | `docs/testing.md` | write or fix tests in `test/` |
 | `docs/play-store-listing.md` | prepare Google Play metadata, screenshots, data-safety answers, or a release checklist |
 | `docs/microsoft-store-listing.md` | prepare Microsoft Store metadata (description, features, keywords), desktop screenshots, MSIX certification notes, or the Windows Store release checklist |
-| `docs/performance-benchmarks.md` | refresh/cite Windows startup, memory and binary-size numbers (one-off local measurements, 2026-11-12) |
+| `docs/performance-benchmarks.md` | refresh/cite Windows startup, memory and binary-size numbers (one-off local measurements, 2026-12-10) |
 
 ## Hard invariants (do not break)
 
