@@ -63,7 +63,7 @@ msix_config:
   # e.g. 12345PTKodebineriAlgoritmaInovasi.RusaSQL
   identity_name: KodebineriSoftware.RusaSQL
   # TODO: Product identity > Package/Identity/Publisher
-  publisher: CN=00000000-0000-0000-0000-000000000000
+  publisher: CN=A7263C0B-A597-4550-97C7-CA920B38EE27
   # Derived from pubspec `version:` by the workflow (1.0.1 -> 1.0.1.0); the
   # fourth field is the Store revision and must stay 0 for new submissions.
   msix_version: 1.0.1.0
