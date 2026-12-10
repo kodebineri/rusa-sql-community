@@ -1,10 +1,10 @@
 # Performance & size benchmarks (Windows)
 
-Measured to validate (or correct) marketing claims for Rusa SQL on Windows. This document records **actual measurements**, the **methodology**, and a comparison to the proposed web copy.
+Measured to validate (or correct) marketing claims for Rusa SQL on Windows. This document records **actual measurements**, the **methodology**, and a comparison to the proposed web copy plus the one same-category desktop SQL client installed on this machine.
 
 > **Scope:** local measurements on one Windows machine/environment, 2026-12-10 against Rusa SQL `1.0.2+6`. Results are not universal; re-measure on representative target hardware before publishing absolute numbers.
 >
-> **Current product context:** Rusa SQL is a SQL client for PostgreSQL, MySQL/MariaDB and Microsoft SQL Server. MongoDB Compass appears below only as the historical Electron-based comparator used for these one-off measurements; it is not a Rusa SQL feature, dependency, or supported server.
+> **Comparator:** **DBeaver Community 26.2.5** (`%LOCALAPPDATA%\DBeaver`, installed) — the closest same-category competitor available here: a desktop client for PostgreSQL, MySQL/MariaDB and SQL Server, built on Java/Eclipse SWT with a bundled JRE. **MongoDB Compass is no longer used as the comparator.** It is a MongoDB GUI, not a SQL client, so its startup and memory numbers say nothing about the tool a Rusa SQL user would otherwise install.
 
 ## Test environment
 
@@ -17,7 +17,7 @@ Measured to validate (or correct) marketing claims for Rusa SQL on Windows. This
 | GPU | Intel(R) UHD Graphics, 1920x1200 |
 | Power plan | Balanced |
 | Elevated | No |
-| Runs per app | 5 (plus one discarded warm-up per app) |
+| Runs per app | 5 (plus one discarded warm-up per app); DBeaver 14 in 3 batches — see methodology |
 | Idle sample | 12 s after the window appears |
 | Launch type | Warm launch — OS file cache retained, standby list not dropped |
 
@@ -26,27 +26,28 @@ Measured to validate (or correct) marketing claims for Rusa SQL on Windows. This
 | Item | Path / version | Notes |
 |---|---|---|
 | Rusa SQL (this repo) | `build\windows\x64\runner\Release\rusasql.exe` | Flutter Windows release bundle; repo/app version `1.0.2+6` (`pubspec.yaml` / `lib/app_info.dart`), PE `FileVersion` `1.0.2+6`. |
-| MongoDB Compass (installed) | `C:\Users\Zamahsyari\AppData\Local\MongoDBCompass\MongoDBCompass.exe` | Installed app versions observed: `app-1.53.3`, `app-1.53.4` (measured against installed Compass 1.53.4). |
-| MongoDB Compass installer (downloaded) | `C:\Users\Zamahsyari\Downloads\mongodb-compass-1.53.2-win32-x64.exe` | Not re-downloaded for this sample; last recorded size 190.03 MB for 1.53.2 (win32 x64). |
+| DBeaver Community (installed) | `C:\Users\Zamahsyari\AppData\Local\DBeaver\dbeaver.exe` | PE `FileVersion` / `ProductVersion` **26.2.5** (`ProductName` "DBeaver Community"). Installed payload **198.01 MB / 1,261 files**, including the bundled `jre\` and `p2\` update metadata. Workspace (`%APPDATA%\DBeaverData\workspace6`) already initialised, so these are warm, non-first-launch runs. |
+| DBeaver Community installer | `dbeaver-ce-26.2.5-windows-x86_64.exe` | **109.67 MB**, read from the GitHub release asset metadata for tag `26.2.5`; not downloaded for this sample. |
 
 ## Measurement methodology
 
-Same procedure used for **Rusa SQL** and **MongoDB Compass** so results are comparable:
+Same procedure used for **Rusa SQL** and **DBeaver** so results are comparable:
 
-- **Runs:** 5 runs per app, plus one discarded warm-up run per app so run 1 is not systematically different from the rest.
-- **Order:** interleaved (A, B, A, B, …) so slow drift in machine load affects both apps equally.
-- **Between runs:** terminate existing app processes, short pause (Rusa SQL: 0.8 s before start / 1.2 s after kill; Compass needs more time for multi-process shutdown).
+- **Runs:** 5 runs per app, plus one discarded warm-up run per app so run 1 is not systematically different from the rest. (Exception: DBeaver's launch time was unstable, so it has 14 measured runs in 3 batches — see below.)
+- **Order:** interleaved when both apps are being measured (A, B, A, B, …) so slow drift in machine load affects both equally. DBeaver alone was measured here in three batches (n=4, n=5, n=5); **all 14 measured runs are reported** because launch time proved unstable, and each batch had its own discarded warm-up.
+- **Between runs:** terminate existing app processes, short pause (Rusa SQL: 0.8 s before start / 1.2 s after kill; DBeaver: 1.2 s after kill plus a 0.6 s re-check so a lingering JVM cannot be sampled as "idle").
 - **Launch (warm):** fresh process each run. Time measured from `Start-Process` until **any app process reported a non-zero `MainWindowHandle`** (first native window handle). OS file cache is **not** dropped between runs, so this is a **warm launch**, never a cold start.
   - Rusa SQL timeout: 30 s.
-  - Compass timeout: 60 s.
-- **Idle memory:** wait **12 s** after a window handle was detected, then sample process memory **with no user interaction**. Initial on-screen state depends on local app prefs/state (e.g. welcome tour or connection popup).
-- **Multi-process apps:** for Compass (Electron), **Working Set** and **Private Bytes** are **summed across all `MongoDBCompass` processes** at sample time.
+  - DBeaver timeout: 90 s (observed range 2.77–21.81 s).
+- **Idle memory:** wait **12 s** after a window handle was detected, then sample process memory **with no user interaction**. Initial on-screen state depends on local app prefs/state (Rusa: welcome tour or connection popup; DBeaver: its last saved workspace restored, with no query run during the sample).
+- **Multi-process apps:** neither app is Electron. DBeaver runs as a **single `dbeaver.exe` process** (the SWT launcher hosts the JVM in-process) and Rusa SQL is also a single process, so Working Set / Private Bytes are **not summed** for either; the process count is reported so that stays visible.
 - **Metrics reported:**
   - **Working Set (MB):** physical memory in use by the process(es).
   - **Private Bytes (MB):** committed private memory.
   - **Launch (ms):** milliseconds to first detected window handle (proxy for window creation; not "time to fully interactive").
+- **Size units:** MB = 1,048,576 bytes throughout, so "MB" here is binary megabytes (MiB).
 
-Tooling: PowerShell (`System.Diagnostics.Stopwatch`, `Start-Process -PassThru`, `Get-Process`), sampling `WorkingSet64` / `PrivateMemorySize64`. Mean, median and standard deviation are reported for launch time.
+Tooling: PowerShell (`System.Diagnostics.Stopwatch`, `Start-Process -PassThru`, `Get-Process`), sampling `WorkingSet64` / `PrivateMemorySize64`, and filtering processes by image path inside the app's install folder so an unrelated `javaw.exe` (or any other Java app) cannot leak into the DBeaver sample. Mean, median and standard deviation are reported for launch time.
 
 ## Runtime benchmark results
 
@@ -63,27 +64,30 @@ Tooling: PowerShell (`System.Diagnostics.Stopwatch`, `Start-Process -PassThru`, 
 | **Median** | **793** | — | — | — |
 | **Std. dev.** | **242.21** | — | **4.31** | — |
 
-### MongoDB Compass 1.53.4 (Electron, installed)
+### DBeaver Community 26.2.5 (Java/Eclipse SWT, installed)
 
-| Run | Launch (ms, to window handle) | Window | Processes | Idle Working Set (MB, sum) | Idle Private Bytes (MB, sum) |
-|---:|---:|:---:|---:|---:|---:|
-| 1 | 4961 | Yes | 7 | 834.66 | 634.71 |
-| 2 | 5788 | Yes | 7 | 819.43 | 628.84 |
-| 3 | 4945 | Yes | 7 | 833.94 | 630.64 |
-| 4 | 4227 | Yes | 7 | 831.56 | 626.58 |
-| 5 | 5786 | Yes | 7 | 826.41 | 622.39 |
-| **Average** | **5141.4** | — | **7** | **829.20** | **628.63** |
-| **Median** | **4961** | — | — | — | — |
-| **Std. dev.** | **659.71** | — | — | **6.35** | — |
+Three batches, per-run values in the raw-data block below.
 
-### Direct comparison (measured averages)
+| Batch | Runs | Launch mean / median (ms) | Launch range (ms) | Idle Working Set mean / median (MB) | Idle Private Bytes mean / median (MB) |
+|---|---:|---:|---:|---:|---:|
+| B1 | 4 | 5,247 / 5,340 | 3,411 – 6,899 | 273.85 / 273.82 | 306.32 / 304.91 |
+| B2 | 5 | 9,438 / 4,775 | 3,241 – 21,808 | 278.72 / 271.98 | 313.95 / 312.80 |
+| B3 | 5 | 3,037 / 3,130 | 2,765 – 3,146 | 340.16 / 344.00 | 370.62 / 371.88 |
+| **All** | **14** | **5,954 / 3,875** | **2,765 – 21,808** | **299.27 / 286.50** | **332.01 / 317.20** |
 
-| Metric | Rusa SQL 1.0.2 | MongoDB Compass 1.53.4 | Difference |
+Launch standard deviation across all 14 runs is **5,288 ms** (Working Set sd 39.8 MB), so the **median is the number to quote**, not the mean. The batch shape matters: B3 (steady state) launched in 2.8–3.1 s with sd 161 ms, while B1/B2 contained 13–22 s launches — DBeaver paints no window until the Eclipse workspace and plugin registry are up, and that step is occasionally slow on this machine (disk/JVM classloading, antivirus scanning). The two launches ≥13 s also sampled **well below** steady state (244 and 272 MB Working Set vs a 340 MB batch average), i.e. at 12 s those sessions had not finished settling.
+
+### Direct comparison (measured averages, same machine/day)
+
+| Metric | Rusa SQL 1.0.2 | DBeaver 26.2.5 | Difference |
 |---|---:|---:|---|
-| Launch to window handle | ~0.92 s | ~5.14 s | Compass ~5.6× slower (this method/sample) |
-| Idle Working Set | ~234.47 MB | ~829.20 MB | Compass ~3.5× higher |
-| Idle Private Bytes | ~257.51 MB | ~628.63 MB | Compass ~2.4× higher |
-| Processes at idle sample | 1 | 7 | — |
+| Launch to window handle (mean) | ~0.92 s | ~5.95 s | DBeaver ~6.5× slower (this method/sample) |
+| Launch to window handle (median) | ~0.79 s | ~3.88 s | DBeaver ~4.9× slower |
+| Idle Working Set | ~234.47 MB | ~299.27 MB (median 286.50) | DBeaver ~1.22–1.28× higher |
+| Idle Private Bytes | ~257.51 MB | ~332.01 MB (median 317.20) | DBeaver ~1.23–1.29× higher |
+| Processes at idle sample | 1 | 1 | — |
+
+What that actually supports: **startup** is where Rusa SQL wins decisively (~5–6.5×), and it does so with a **~3.5× smaller installer / ~6.4× smaller on-disk payload** (see sizes below). **Idle memory is only ~18–22% lower** than DBeaver — a real advantage, but nowhere near an order of magnitude, and not a differentiator a shopper would notice without a task manager.
 
 ### Change since the 2026-11-12 sample (`1.0.1+3`, 3 runs)
 
@@ -100,12 +104,11 @@ The launch-time improvement is larger than the memory change and includes method
 | Item | Size (MB) | How measured |
 |---|---:|---|
 | Rusa SQL Windows release folder (`build\windows\x64\runner\Release`, all files) | **30.96** | Sum of file sizes in release bundle, 26 files (includes `flutter_windows.dll` ~20.34 MB, `data/` ~10.12 MB, plugins, `rusasql.exe` ~0.09 MB). This is the content packaged for Windows distribution (e.g. zipped). |
+| Rusa SQL MSIX (Store package) | *not measured* | No `dist\*.msix` was built for this sample, so the Store download size (x64 / Arm64) is not recorded here. |
 | Rusa SQL Android release APK (`build\app\outputs\flutter-apk\app-release.apk`) | **51.84** | Last recorded release artifact (previous build); not rebuilt for the 1.0.2 sample. |
 | Rusa SQL Android App Bundle (`build\app\outputs\bundle\release\app-release.aab`) | **50.81** | Last recorded release artifact (previous build); not rebuilt for the 1.0.2 sample. |
-| MongoDB Compass installer (`mongodb-compass-1.53.2-win32-x64.exe`) | **190.03** | Downloaded installer file size (previous sample; not re-downloaded). |
-| MongoDB Compass installed folder (`%LOCALAPPDATA%\MongoDBCompass`, all files) | **1211.62** | Sum of all files (includes multiple app versions/update artifacts). |
-| MongoDB Compass `app-1.53.4` folder | **508.17** | Installed application payload for that version. |
-| MongoDB Compass `app-1.53.3` folder | **506.78** | Installed application payload for that version. |
+| DBeaver installer (`dbeaver-ce-26.2.5-windows-x86_64.exe`) | **109.67** | Release asset size from the GitHub `26.2.5` tag (bytes / 1024²); not downloaded locally. |
+| DBeaver installed folder (`%LOCALAPPDATA%\DBeaver`, all files) | **198.01** | Sum of 1,261 files; includes the bundled `jre\` and `p2\` update metadata. |
 
 ## Comparison to proposed web claims
 
@@ -121,25 +124,29 @@ Proposed copy (for reference):
 > | Rendering Engine | Impeller / Skia GPU Direct | Chromium DOM Reflow |
 > | Telemetry & Privacy | Zero Trackers / Local Only | Third-party analytics SDKs |
 
+The copy frames the comparison as *native vs Electron*; the measured same-category comparator (**DBeaver, Java/SWT**) is not Electron. Those two columns answer different questions, and only the DBeaver one is measured here.
+
 | Claim | Measured / evidence (this doc) | Assessment |
 |---|---|---|
 | **Idle Memory (RAM): Rusa SQL ~68 MB** | Rusa SQL measured **~234 MB Working Set / ~258 MB Private Bytes** (12 s after window, idle). | **Not supported** by this measurement (actual ~3.4×–3.8× higher by these metrics). |
-| **Idle Memory (RAM): Electron 650 MB–1.1 GB** | Compass 1.53.4 measured **~829 MB Working Set / ~629 MB Private Bytes** (sum of 7 processes). | **Partly consistent** depending on metric (Working Set in-range; Private Bytes below range). Compass is one Electron app, not all "Electron-based GUIs". |
+| **Idle Memory (RAM): Electron 650 MB–1.1 GB** | DBeaver 26.2.5 (Java/SWT, not Electron) measured **~299 MB Working Set / ~332 MB Private Bytes** (mean; medians 287 / 317). | **Not supported as a category floor**: the closest same-category desktop client uses a fraction of that range. Keep the Electron range only if it is measured against an actual Electron app. |
 | **Cold Startup: Rusa SQL < 0.4 s** | Rusa SQL measured **~0.70–1.29 s** to window handle (avg ~0.92 s) — warm launch. | **Not supported** by this method. |
-| **Cold Startup: Electron 3.2–6.5 s** | Compass measured **~4.23–5.79 s** (avg ~5.14 s) — warm launch. | **Matched** in this sample (inside the stated range). |
+| **Cold Startup: Electron 3.2–6.5 s** | DBeaver measured **~3.88 s median / ~5.95 s mean** (range 2.77–21.81 s) — warm launch. | Range happens to bracket DBeaver's median, but **DBeaver is not Electron**, so this is not evidence for the Electron column. |
 | **Bundle Size: Rusa SQL ~28 MB** | Windows release folder **~30.96 MB**; Android APK **~51.84 MB** / AAB **~50.81 MB** (previous build). | **Plausible for Windows bundle**; **not representative of Android package size**. State platform. |
-| **Bundle Size: Electron 140–220 MB** | Compass installer **190.03 MB** (previous sample); installed `app-1.53.4` payload **~508.17 MB** (total installed folder ~1211.62 MB due to multiple versions). | Installer size falls in range; on-disk installed app is much larger. Metric definition matters (installer vs installed). |
+| **Bundle Size: Electron 140–220 MB** | DBeaver installer **109.67 MB**, installed folder **198.01 MB**. | Installer falls *below* the claimed range; installed payload falls inside it. The metric must be named (installer vs installed). |
 | **Mobile Support (iOS & Android)** | Repo/platforms: Android supported, iOS present but distributed as source-build-only per README (not App Store). | **Overclaim risk for iOS** if presented as shipped/supported like Android. |
 | **Rendering Engine** | Rusa SQL is Flutter (no Chromium/DOM). Renderer (Impeller/Skia) is platform/version-dependent. | **Imprecise** as stated; better "Flutter GPU-accelerated rendering (no embedded Chromium)". |
 | **Telemetry & Privacy: Zero Trackers / Local Only** | No analytics/telemetry SDKs found in `pubspec.yaml`; README/PRIVACY state no ads/analytics/telemetry/tracking; data local or only to user-configured servers. | **Supported by repo evidence** (keep aligned with actual behavior, e.g. network only to configured servers and browser for bug-report link). |
+
+**Conclusion for copy:** against a real desktop SQL client, the defensible numbers are *~1 s to a window*, *~31 MB*, and *~234 MB idle* — with startup as the headline win. Any multiplier against "Electron" needs its own measured Electron comparator; do not substitute DBeaver's numbers into an Electron claim.
 
 ## Reproducibility notes & caveats
 
 - Single machine/environment; the environment block above records OS build, CPU, RAM, disk, GPU, display and power plan. Background load was not controlled.
 - Launch is measured to **window-handle availability**, not first meaningful paint or interactivity, and is a **warm launch** (OS file cache retained; the standby list is not dropped, which needs RAMMap and administrator rights).
 - Idle measured at **12 s** after window detection; longer-session steady state may differ.
-- Memory depends on metric (**Working Set vs Private Bytes**), allocator/runtime behavior, and app state (onboarding/connect screen, local sample DB, etc.).
-- Compass results reflect **one Electron-based application/version (1.53.4)** on this machine; they do not establish a universal range for all Electron GUIs.
+- Memory depends on metric (**Working Set vs Private Bytes**), allocator/runtime behavior, and app state (onboarding/connect screen, local sample DB, restored workspace, etc.).
+- DBeaver results reflect **one packaged Java/SWT client (Community 26.2.5)** on this machine with an already-initialised workspace. Its launch time is unstable — 2.8–3.1 s when the machine is quiet, 13–22 s when JVM/plugin-registry startup is slow — so quote the **median** and keep the range; do not present it as an Electron datapoint.
 - To publish benchmarks, prefer: documented hardware/OS, fixed app state/dataset, n≥5 runs, cold vs warm clearly defined, and the exact metric names.
 
 ## Raw data summary (for copy/paste)
@@ -151,18 +158,22 @@ Rusa SQL (Windows release, build\windows\x64\runner\Release\rusasql.exe, 1.0.2+6
   idle_private_mb=[256.76, 283.86, 248.88, 245.53, 252.54] avg=257.51
   procs=[1,1,1,1,1]
 
-MongoDB Compass 1.53.4 (%LOCALAPPDATA%\MongoDBCompass\MongoDBCompass.exe), 5 runs, summed across all MongoDBCompass processes:
-  launch_ms=[4961, 5788, 4945, 4227, 5786] avg=5141.4 median=4961 sd=659.71
-  procs=[7,7,7,7,7]
-  idle_workingset_mb=[834.66, 819.43, 833.94, 831.56, 826.41] avg=829.20 sd=6.35
-  idle_private_mb=[634.71, 628.84, 630.64, 626.58, 622.39] avg=628.63
+DBeaver Community 26.2.5 (%LOCALAPPDATA%\DBeaver\dbeaver.exe), 14 measured runs in 3 batches, one process each:
+  launch_ms=[3411, 5365, 6899, 5314, 4775, 21808, 3241, 13026, 4338, 3134, 3130, 3011, 2765, 3146]
+    avg=5954.5 median=3874.5 sd=5287.8 min=2765 max=21808
+  idle_workingset_mb=[270.36, 277.27, 263.95, 283.80, 289.18, 244.10, 256.82, 271.98, 331.54,
+                      344.00, 295.98, 359.98, 358.37, 342.45]
+    avg=299.27 median=286.50 sd=39.8 min=244.10 max=359.98
+  idle_private_mb=[300.29, 309.52, 299.79, 315.67, 318.68, 279.95, 294.80, 312.80, 363.54,
+                   371.84, 332.93, 389.72, 386.74, 371.88]
+    avg=332.01 median=317.20 sd=37.2
+  procs=[1,1,1,1,1,1,1,1,1,1,1,1,1,1]
 
-Sizes:
+Sizes (MB = 1024^2 bytes):
   Rusa SQL release folder: 30.96 MB (26 files)
+  Rusa SQL MSIX: not built for this sample
   Rusa SQL app-release.apk: 51.84 MB (previous build)
   Rusa SQL app-release.aab: 50.81 MB (previous build)
-  Compass installer (1.53.2-win32-x64): 190.03 MB (previous sample)
-  Compass installed total (%LOCALAPPDATA%\MongoDBCompass): 1211.62 MB
-  Compass app-1.53.4: 508.17 MB
-  Compass app-1.53.3: 506.78 MB
+  DBeaver installer (dbeaver-ce-26.2.5-windows-x86_64.exe): 109.67 MB (release metadata)
+  DBeaver installed total (%LOCALAPPDATA%\DBeaver): 198.01 MB (1,261 files)
 ```
